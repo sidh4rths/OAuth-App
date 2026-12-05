@@ -1,5 +1,7 @@
 # OAuth App Guides
 
+**Live demo:** https://oauth-app-t90y.onrender.com (free Render instance: the first visit after it has been idle can take 30–60 seconds to wake up). Browsing the library is open; starting a live generation asks for an access code, which is shared with reviewers separately so the API key can't be spent by strangers.
+
 Look up an app and find out what it takes to get a production OAuth app for it: whether you can start today, how much hands-on work and waiting to expect, what triggers a review, what will block you, and which steps an agent can do for you. If the app isn't in the library, a research agent investigates it live and writes a shareable guide.
 
 - **Library:** 10 curated guides, chosen because each sets up a different challenge (below), plus one guide the live agent wrote (Notion), fact-checked and corrected.
@@ -25,7 +27,7 @@ npm test                                   # schema-check all guides + offline a
 npm run generate -- "Notion" "zoom.us"     # run the agent from the CLI, saves to data/generated/
 ```
 
-**Deploying:** the repo includes a `Dockerfile` and a `render.yaml`. Set `ANTHROPIC_API_KEY`, and set `DEMO_TOKEN` too so strangers can't spend your credits: the UI asks for that code before it starts a live generation. Generated guides are written to `data/generated/`, so give the service a persistent disk (or set `GENERATED_DIR`) if you want them to survive restarts.
+**Deploying:** the repo includes a `Dockerfile` and a `render.yaml`. Set `ANTHROPIC_API_KEY`, and set `DEMO_TOKEN` too so strangers can't spend your credits: the UI asks for that code before it starts a live generation. Generated guides are written to `data/generated/`, so give the service a persistent disk (or set `GENERATED_DIR`) if you want them to survive restarts. The demo above runs on Render's free plan with no disk, so guides generated there disappear on restart; the curated guides and the Notion guide ship with the repo and always stay.
 
 ## The problem, as I understood it
 
