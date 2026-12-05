@@ -1,0 +1,20 @@
+{
+  "name": "oauth-app-guides",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Guides for creating and getting provider OAuth apps approved, with a live research agent.",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "generate": "node --env-file-if-exists=.env scripts/generate.js",
+    "check": "node scripts/check-guides.js",
+    "test": "node scripts/check-guides.js && node scripts/mock-test.js"
+  },
+  "engines": {
+    "node": ">=22.9"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "express": "^5.3.0"
+  }
+}

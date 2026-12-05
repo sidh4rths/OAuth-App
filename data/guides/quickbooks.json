@@ -1,0 +1,616 @@
+{
+  "app": {
+    "name": "QuickBooks Online",
+    "slug": "quickbooks",
+    "website": "https://quickbooks.intuit.com",
+    "category": "Accounting",
+    "developer_docs_url": "https://developer.intuit.com/app/developer/qbo/docs/get-started"
+  },
+  "summary": "You can build and test today. Create a free Intuit Developer account, create an app, and use its Development keys against up to 10 free sandbox companies within the hour. Production keys stay hidden until you fill in production App Details (EULA and privacy URLs, host domain, launch/disconnect/reconnect URLs) and Intuit approves the App Assessment Questionnaire, which every production app needs, listed or not. What decides the effort after launch is the Intuit App Partner Program. Every production app starts in the free Builder tier, which hard-blocks data-read (CorePlus) calls above 500,000 a month per workspace. Going past that means a paid tier from $300/month. The QuickBooks App Store listing is optional and is a separate multi-week technical, security and marketing review.",
+  "verdict": {
+    "difficulty": "moderate",
+    "reason": "OAuth itself is plain authorization code with a client secret: 1-hour access tokens, 100-day rolling refresh tokens and a public discovery document. Four things make it moderate rather than easy. First, production keys are gated behind a compliance questionnaire that Intuit has to approve, and its approval time isn't published. Second, refresh tokens rotate (the value changes about every 24 hours) and are strictly single-use, so concurrent refreshes cause invalid_grant and lost connections. Since 2025-2026 there's also a 5-year hard cap that refreshing does not extend. Third, read-heavy agents hit App Partner Program metering: 500,000 CorePlus calls a month free, then blocked unless you pay. Fourth, sandbox and production use different keys, redirect URIs and API hosts, and mixing them up is the most common failure.",
+    "can_start_today": true,
+    "approval_needed_for_production": "yes"
+  },
+  "time_estimate": {
+    "hands_on": "3-6 hours",
+    "approval_wait": "Minutes to ~2 weeks",
+    "total_to_production": "1 day to 2 weeks",
+    "notes": "Hands-on: about 1-2 hours to a working sandbox connection (create account and app, add redirect URI, code the callback and token exchange, call CompanyInfo). Add 1-3 hours for production readiness. Intuit estimates about 30 minutes each for production App Details and the App Assessment Questionnaire; third parties say 20-40 minutes for the questionnaire. You also need to host a EULA, a privacy policy and launch/disconnect pages. Approval wait: Intuit doesn't publish a turnaround for questionnaire approval. Its docs say only that the Show Credentials switch appears after approval. Third-party integrators describe it as usually fast, and one suggests budgeting 1-3 weeks. 'Minutes to ~2 weeks' is an inferred range, not an official SLA. Optional QuickBooks App Store listing (official Intuit estimates, updated July 2026): a kickoff call email within 2 business days of submitting, technical review response within 10 business days after you confirm readiness, security review up to 30 business days from scan start (third-party vendor), marketing review within 5 business days. Real-world reports (vendor blog citing Intuit forum posts) run 6 weeks to 6+ months end to end. Listing also requires a paid App Partner tier (see gotchas)."
+  },
+  "auth": {
+    "protocol": "OAuth 2.0 authorization code grant (plus OpenID Connect for Sign in with Intuit). Confidential client: client_id/secret via HTTP Basic (client_secret_basic) or in the POST body (client_secret_post). state is mandatory.",
+    "registration": "self_serve_with_review",
+    "dynamic_client_registration": "not_supported",
+    "pkce": "unknown",
+    "token_notes": "Access tokens last 3,600 seconds (1 hour). Refresh tokens expire after 100 days without use (x_refresh_token_expires_in, about 8,640,000 s), and the window rolls forward each time you refresh. The refresh_token value rotates every 24 hours (or on the next refresh after 24 hours), and the previous value stops working, so always store the newest one. Refresh one at a time: a second concurrent exchange or refresh with the same value returns invalid_grant and can revoke the token, forcing re-authorization. Since 2025-2026 every refresh token also has a 5-year hard cap that refreshing does not extend (Intuit blog Nov 12, 2025; release notes Feb and June 2026). Send the header x-include-refresh-token-hard-expires-in: true on token requests to get x_refresh_token_hard_expires_in (seconds left of the 5 years; 157680000 in Intuit's example). Per Intuit's blog, tokens issued from Oct 2023 under the accounting/payment scopes start hitting the cap in Oct 2028 (upcoming), and tokens on granular/restricted scopes start in Feb 2027 (upcoming, about 2 months from today). Authorization codes are single-use. realmId (the company ID) comes back as a query parameter on the redirect alongside code and state. Store it with the encrypted refresh token, because every API URL is /v3/company/{realmId}/... A user disconnecting the app revokes both tokens. Revoke endpoint: https://developer.api.intuit.com/v2/oauth2/tokens/revoke.",
+    "authorize_url": "https://appcenter.intuit.com/connect/oauth2",
+    "token_url": "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer",
+    "developer_console_url": "https://developer.intuit.com/app/developer/dashboard",
+    "app_types": "There's only one app type: create an app under your workspace on the Intuit Developer Portal and pick the QuickBooks Online and Payments platform/scopes. Every app has two credential sets: Development (sandbox companies only) and Production (real companies, unlocked after questionnaire approval). Each set has its own redirect URI list. For an agent, request com.intuit.quickbooks.accounting, plus openid/email only if you want Sign in with Intuit or user identity. Add com.intuit.quickbooks.payment only if the company uses QuickBooks Payments and you need it. Premium GraphQL scopes (projects, custom fields, sales tax, Workforce) need a paid Silver+ tier. Intuit also publishes an open-source local MCP server (github.com/intuit/quickbooks-online-mcp-server), but it still needs your own app's client ID/secret and a refresh token. It isn't a hosted, shared OAuth app."
+  },
+  "review": {
+    "required": "always",
+    "name": "App Assessment Questionnaire (production keys); optional QuickBooks App Store review (technical, security, marketing)",
+    "process": "Production keys: 1) Under Keys and credentials > Production > App Details, enter contact info, EULA and privacy policy URLs, host domain, launch URL, disconnect URL, connect/reconnect URL, up to 4 categories, regulated industries and hosting regions. 2) Add production redirect URIs (public HTTPS only). 3) Under Production > Compliance, start the App Assessment Questionnaire and submit it. It covers company background, app information (including whether the app was created to get credentials for another platform), token handling, discovery document use, error handling for expired tokens, invalid_grant and CSRF, intuit_tid logging, and regulated-industry sections such as Insurance. 4) Once Intuit approves it, the Show Credentials switch appears and you copy the production Client ID/secret. A rejected questionnaire blocks new connections until Intuit re-reviews. Optional App Store listing: complete the Marketplace checklist and app cards per country, provide a reviewer test environment, and Submit for review. Intuit emails within 2 business days to schedule a call, then runs the technical review, a third-party security scan (you must remediate critical/high/medium findings), and a marketing review per country. Listed apps, and any app with over 500 connections, get an annual technical/security review.",
+    "typical_duration": "Questionnaire: about 30 minutes to fill in. Approval time isn't published: often reported as fast, budget up to 1-3 weeks. App Store (optional): officially about 10 + up to 30 + 5 business days after kickoff, so roughly 2-3 months. Community reports range from 6 weeks to 6+ months.",
+    "triggers": [
+      "Any production (non-sandbox) access: the questionnaire is mandatory even for private, unlisted apps",
+      "Optional: listing on the QuickBooks App Store or the in-product Integrations tab",
+      "Over 500 connected companies: annual security review and scans, even if unlisted",
+      "Upgrading to the Gold or Platinum App Partner tier (manual review); Silver is self-serve"
+    ],
+    "what_reviewers_check": [
+      "Questionnaire: app purpose and company info, regulated industries, token handling (refresh only on expiry, discovery document use), handling of expired-token, invalid_grant and CSRF errors, intuit_tid capture",
+      "Technical review: connect, disconnect and reconnect flows work, and redirect URIs are live",
+      "Technical review: all API errors are handled, intuit_tid is logged, and API use is efficient (e.g. CDC instead of polling)",
+      "Security review: TLS 1.2 recommended (1.1+ required), HTTPS on all pages, Secure and HttpOnly cookies, no-store on sensitive pages, protection against CSRF, XSS, SQLi and XML injection",
+      "Security review: refresh token and realmId encrypted at rest (AES preferred), tokens not exposed or shared, and the OAuth callback answers with a 302 rather than an HTML page",
+      "Data use: no third-party access to customers' QuickBooks data, and data stored only for the app's functional use",
+      "Marketing review: app card content per country, naming and logo guidelines, pricing and support info"
+    ]
+  },
+  "steps": [
+    {
+      "phase": "prerequisites",
+      "title": "Create a free Intuit Developer account and workspace",
+      "detail": "Sign up at developer.intuit.com with an Intuit account. The workspace needs a company address: it determines your App Partner Program region and billing. You'll accept the Intuit Developer Terms of Service here. A sandbox company with sample data is created for you.",
+      "owner": "you",
+      "time": "10-15 min",
+      "url": "https://developer.intuit.com/app/developer/qbo/docs/get-started/start-developing-your-app"
+    },
+    {
+      "phase": "create_app",
+      "title": "Create an app and choose scopes",
+      "detail": "From My Hub > App dashboard, create an app for QuickBooks Online and select the accounting scope (add payments only if needed). Development Client ID and Client Secret are available right away under Keys and credentials > Development (turn on Show credentials).",
+      "owner": "you",
+      "time": "10 min",
+      "url": "https://developer.intuit.com/app/developer/dashboard"
+    },
+    {
+      "phase": "configure",
+      "title": "Register Development redirect URIs",
+      "detail": "Under Keys and credentials > Development, add your callback (e.g. http://localhost:8000/callback works for sandbox) and any testing tools (Postman, OAuth Playground). Match exactly, including scheme, port and trailing slash. No query parameters: put per-request data in state.",
+      "owner": "agent",
+      "time": "5 min",
+      "url": "https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/set-redirect-uri"
+    },
+    {
+      "phase": "configure",
+      "title": "Implement the authorize redirect and callback",
+      "detail": "Read endpoints from the discovery document (https://developer.api.intuit.com/.well-known/openid_configuration; sandbox variant openid_sandbox_configuration). Send users to https://appcenter.intuit.com/connect/oauth2?client_id=...&response_type=code&scope=com.intuit.quickbooks.accounting&redirect_uri=...&state=<random>. On callback, verify state, read code and realmId, and answer with a 302 rather than an HTML page (security requirement). Intuit SDKs exist for Node, Python, Java, .NET and PHP.",
+      "owner": "agent",
+      "time": "30-60 min",
+      "url": "https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/oauth-2.0"
+    },
+    {
+      "phase": "configure",
+      "title": "Exchange the code and build a safe token store",
+      "detail": "POST grant_type=authorization_code, code and redirect_uri to https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer with Basic auth. Store access_token, refresh_token and realmId per connection, with the refresh token and realmId AES-encrypted. Refresh only when the access token expires, under a per-connection lock, and always persist the newest refresh_token. Send x-include-refresh-token-hard-expires-in: true and record the 5-year deadline.",
+      "owner": "agent",
+      "time": "30-60 min",
+      "url": "https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/faq"
+    },
+    {
+      "phase": "test",
+      "title": "Call the sandbox API and exercise connect/disconnect/reconnect",
+      "detail": "GET https://sandbox-quickbooks.api.intuit.com/v3/company/{realmId}/companyinfo/{realmId} with Authorization: Bearer <token>. You can create up to 10 sandbox companies (region-specific, valid 2 years). Test the disconnect path (revoke endpoint) and reconnect, plus expired-token and invalid_grant handling. Log the intuit_tid response header on every call.",
+      "owner": "agent",
+      "time": "30-60 min",
+      "url": "https://developer.intuit.com/app/developer/qbo/docs/develop/sandboxes/manage-your-sandboxes"
+    },
+    {
+      "phase": "go_live",
+      "title": "Publish a EULA, privacy policy, and launch/disconnect pages",
+      "detail": "Production App Details require live EULA and privacy policy URLs, a host domain (bare domain where OAuth starts), a launch URL, a disconnect URL and a connect/reconnect URL. An agent can draft the policy text and pages. You own the legal sign-off and hosting.",
+      "owner": "agent",
+      "time": "1-2 hours",
+      "url": "https://developer.intuit.com/app/developer/qbo/docs/go-live/publish-app"
+    },
+    {
+      "phase": "go_live",
+      "title": "Fill in production App Details and production redirect URIs",
+      "detail": "Keys and credentials > Production > App Details: contact email, EULA/privacy URLs, host/launch/disconnect/reconnect URLs, up to 4 categories, regulated industries, hosting regions. Add production redirect URIs: public HTTPS only. localhost and IP addresses are rejected for production.",
+      "owner": "you",
+      "time": "30 min",
+      "url": "https://developer.intuit.com/app/developer/qbo/docs/go-live/publish-app"
+    },
+    {
+      "phase": "go_live",
+      "title": "Complete and submit the App Assessment Questionnaire",
+      "detail": "Production > Compliance > Start Questionnaire. You can save and come back. An agent can draft answers on token handling, error handling, data use and the app description, but you submit and attest. Answer the 'created to get credentials for another platform' option honestly. Check that the regulated industries settings don't trigger irrelevant sections (e.g. Insurance).",
+      "owner": "you",
+      "time": "30-40 min",
+      "url": "https://developer.intuit.com/app/developer/qbo/docs/go-live/publish-app"
+    },
+    {
+      "phase": "go_live",
+      "title": "Wait for questionnaire approval, then copy production keys",
+      "detail": "Status appears on the app dashboard. The production Show Credentials switch only appears after approval, and Intuit publishes no SLA. Then switch your config to production keys, the production base URL https://quickbooks.api.intuit.com/v3 and production redirect URIs, all together.",
+      "owner": "provider",
+      "time": "Minutes to ~2 weeks",
+      "url": "https://developer.intuit.com/app/developer/qbo/docs/get-started/get-client-id-and-client-secret"
+    },
+    {
+      "phase": "maintain",
+      "title": "Watch CorePlus usage and pick an App Partner tier",
+      "detail": "Check the app's Analytics tab for Core vs CorePlus calls. Builder (free) blocks CorePlus (mostly GET/read and report) calls above 500,000 per calendar month, aggregated across all production apps in the workspace. It resets on the 1st. Silver ($300/month US, 1M credits, then $3.50 per 1,000) lifts the block within an hour of adding a payment method. Gold and Platinum need review. Use CDC and webhooks to cut reads.",
+      "owner": "you",
+      "time": "15 min/month",
+      "url": "https://developer.intuit.com/app/developer/qbo/docs/get-started/partner-faq"
+    },
+    {
+      "phase": "maintain",
+      "title": "Handle re-authorization: 100-day inactivity and the 5-year cap",
+      "detail": "Run a background refresh for idle connections well inside 100 days. Track x_refresh_token_hard_expires_in and prompt users to reconnect before the 5-year cap. Tokens on granular/restricted scopes start hitting it in Feb 2027, and accounting/payment tokens issued since Oct 2023 in Oct 2028. Expect annual security reviews once you pass 500 connections.",
+      "owner": "agent",
+      "time": "1-2 hours",
+      "url": "https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/oauth-2.0"
+    },
+    {
+      "phase": "go_live",
+      "title": "Optional: submit for QuickBooks App Store listing",
+      "detail": "Marketplace tab: checklist, app cards per country, reviewer test environment and walkthrough video, then Submit for review. Expect a kickoff call, technical review (about 10 business days), third-party security scan (up to 30 business days) and marketing review (about 5 business days). Per the partner FAQ, a listing needs a paid tier: Builder listings are subject to removal.",
+      "owner": "provider",
+      "time": "2-3 months (6 wks-6+ mo reported)",
+      "url": "https://developer.intuit.com/app/developer/qbo/docs/go-live/list-on-the-app-store/what-to-expect-during-the-review"
+    }
+  ],
+  "requirements": [
+    {
+      "item": "Intuit Developer account and workspace with a company address",
+      "needed_for": "both",
+      "note": "The address sets your App Partner Program region and pricing (US, UK, CA excl. Quebec, AU)."
+    },
+    {
+      "item": "Exact-match redirect URIs, registered separately for Development and Production",
+      "needed_for": "both",
+      "note": "http://localhost is accepted for Development (sandbox). Production requires public HTTPS. IP addresses aren't allowed, and neither are query parameters."
+    },
+    {
+      "item": "Public EULA and privacy policy URLs",
+      "needed_for": "production",
+      "note": "Required in production App Details before keys are issued."
+    },
+    {
+      "item": "Host domain, launch URL, disconnect URL, connect/reconnect URL",
+      "needed_for": "production",
+      "note": "The reconnect URL field was added to the portal in early 2026."
+    },
+    {
+      "item": "Approved App Assessment Questionnaire",
+      "needed_for": "production",
+      "note": "Mandatory for every app connecting to production companies, including private/unlisted apps."
+    },
+    {
+      "item": "Encrypted storage of refresh token and realmId, plus per-connection refresh locking",
+      "needed_for": "production",
+      "note": "AES at rest per Intuit security requirements. A lock prevents invalid_grant from concurrent refreshes."
+    },
+    {
+      "item": "Payment method (Silver tier) if CorePlus reads exceed 500,000/month",
+      "needed_for": "production",
+      "note": "Builder is free but hard-blocks above the cap. Silver costs $300/month (US) plus overage."
+    },
+    {
+      "item": "Logging of the intuit_tid response header and error details",
+      "needed_for": "production",
+      "note": "Platform requirement. Support asks for it."
+    }
+  ],
+  "scopes": [
+    {
+      "scope": "com.intuit.quickbooks.accounting",
+      "use_for": "Accounting API: customers, vendors, invoices, bills, payments, accounts, items, reports, CDC",
+      "sensitivity": "sensitive",
+      "note": "The core scope for an accounting agent. It grants broad read/write access to the company's books. QuickBooks has no read-only accounting scope."
+    },
+    {
+      "scope": "com.intuit.quickbooks.payment",
+      "use_for": "QuickBooks Payments API (card/eCheck charges, tokens)",
+      "sensitivity": "sensitive",
+      "note": "Request only if needed. It fails for companies without QuickBooks Payments enabled. Payments API calls aren't metered by the App Partner Program."
+    },
+    {
+      "scope": "openid",
+      "use_for": "Sign in with Intuit / OpenID Connect ID token (can include a realmId claim)",
+      "sensitivity": "basic",
+      "note": "Must be combined with at least one of profile, email, phone or address."
+    },
+    {
+      "scope": "email",
+      "use_for": "User's email via the userinfo endpoint",
+      "sensitivity": "basic",
+      "note": "Also available: profile, phone, address."
+    },
+    {
+      "scope": "project-management.project",
+      "use_for": "Projects GraphQL API (premium)",
+      "sensitivity": "unknown",
+      "note": "Premium API for Silver, Gold and Platinum tiers. Other premium scopes: app-foundations.custom-field-definitions(.read), indirect-tax.tax-calculation.quickbooks, payroll.compensation.read."
+    }
+  ],
+  "gotchas": [
+    {
+      "title": "Concurrent refreshes kill the connection",
+      "detail": "Refresh tokens are single-use and rotate. If two workers refresh with the same value, the second gets invalid_grant, and Intuit may revoke the token for the first successful call too, forcing the user to reconnect. Serialize refreshes per realmId and persist the new refresh_token atomically. This bites agent platforms with parallel tool calls the most.",
+      "severity": "blocker"
+    },
+    {
+      "title": "Free tier hard-blocks reads at 500,000 CorePlus calls a month",
+      "detail": "All apps are auto-enrolled in the Intuit App Partner Program at the Builder tier (program launched in the US July 28, 2025; CorePlus metering began Nov 3, 2025; both past). Core (mostly writes) calls are free and unlimited. CorePlus calls (most reads, queries, reports) are metered per app but aggregated per workspace, with the workspace total capped at 500,000 per calendar month (resets on the 1st). Above that they error out instead of being billed. Sandbox, OAuth, Payments, Desktop and Workforce calls aren't metered, and only successful production calls count. Silver costs $300/month (US) with 1M credits, then $3.50 per 1,000. Gold and Platinum are published in Intuit's pricing article: third parties cite $1,700 and $4,500/month.",
+      "severity": "warning"
+    },
+    {
+      "title": "Development keys, redirect URIs and hosts don't cross over",
+      "detail": "Development keys only work with sandbox companies at sandbox-quickbooks.api.intuit.com, and production keys only with real companies at quickbooks.api.intuit.com. Each environment has its own redirect URI list. A token used against the wrong host returns 401 AuthenticationFailed (errorCode 003200).",
+      "severity": "warning"
+    },
+    {
+      "title": "5-year hard cap on refresh tokens, even if you refresh daily",
+      "detail": "Announced Nov 2025 and in the release notes since Feb/June 2026. The 100-day rolling window no longer means forever. First expiries arrive in Feb 2027 for granular/restricted-scope tokens and in Oct 2028 for accounting/payment tokens issued since Oct 2023. Opt into x_refresh_token_hard_expires_in and build a reconnect prompt.",
+      "severity": "warning"
+    },
+    {
+      "title": "When you need your own app instead of a managed (shared) one",
+      "detail": "Managed OAuth apps for QuickBooks exist (e.g. Composio's). On a managed app, the Intuit consent screen shows that app's name and logo. Its questionnaire and EULA/privacy attestations are the platform's, not yours. CorePlus read metering is aggregated per workspace, so you share the platform's 500,000/month Builder cap or paid credits with every other customer. You also get only the scopes the platform registered, with no premium GraphQL scopes unless it pays for Silver+. Use your own app when you need your brand on the consent screen, your own read budget, premium or payments scopes, or an App Store listing. Intuit's security requirements also say an app must not give third parties access to customers' QuickBooks data, and the compliance relationship is tied to the app.",
+      "severity": "info"
+    },
+    {
+      "title": "App Store listing is optional, slow, and now tied to a paid tier",
+      "detail": "You can run a private, unlisted production app indefinitely after questionnaire approval. Listing adds a technical review, a third-party security scan and a marketing review (officially about 2-3 months, with reports of 6+ months). The partner FAQ (updated Oct 29, 2026) says Builder-tier listings are subject to removal unless you subscribe to Silver, and it also describes listing as a Gold/Platinum benefit. Either way it's not free.",
+      "severity": "info"
+    },
+    {
+      "title": "Every scope change forces users to reconnect",
+      "detail": "Adding a scope (e.g. payments) means restarting the authorization flow and getting new tokens for every connected company. Pick scopes carefully before launch.",
+      "severity": "info"
+    },
+    {
+      "title": "Authorize URL errors only show up after sign-in",
+      "detail": "appcenter.intuit.com/connect/oauth2 301-redirects to /app/connect/oauth2 and then 302s to accounts.intuit.com sign-in before validating client_id or redirect_uri. So a bad client ID or redirect URI only surfaces after the user logs in, as an Intuit error page.",
+      "severity": "info"
+    }
+  ],
+  "blockers": [
+    {
+      "symptom": "Intuit error page: \"The redirect_uri query parameter value is invalid. Make sure it is listed in the Redirect URIs section on your app's keys tab and matches it exactly.\"",
+      "cause": "The redirect_uri sent doesn't exactly match one registered for that environment (Development vs Production): trailing slash, http vs https, port, query string, or a localhost URI on production keys.",
+      "resolution": "Register the exact URI under the matching environment's Keys tab. Remove query parameters (use state). Use public HTTPS for production."
+    },
+    {
+      "symptom": "{\"error\":\"invalid_grant\"} from https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer",
+      "cause": "Authorization code reused or exchanged twice. redirect_uri differs from the authorize request. Wrong key set. Refresh token stale (rotated), expired (100 days idle or 5-year cap), revoked by disconnect, or used concurrently.",
+      "resolution": "Exchange each code once. Send the identical redirect_uri. Persist the newest refresh_token and lock per realmId. If it still fails, send the user through re-authorization."
+    },
+    {
+      "symptom": "{\"error\":\"invalid_client\"} with HTTP 401 from the token endpoint",
+      "cause": "Client ID/secret wrong or missing in the Basic auth header, or production keys used before questionnaire approval (they aren't shown until then).",
+      "resolution": "Base64-encode client_id:client_secret for the environment you're using. Confirm the production keys are visible in the portal."
+    },
+    {
+      "symptom": "HTTP 401 with fault: message=AuthenticationFailed; errorCode=003200; statusCode=401 (code 3200)",
+      "cause": "Access token expired (over 60 minutes), missing, revoked, or from the other environment (sandbox token on quickbooks.api.intuit.com or vice versa).",
+      "resolution": "Refresh and retry once. Make sure the base URL, keys and realmId all come from the same environment."
+    },
+    {
+      "symptom": "CorePlus (read/report) calls start failing mid-month while writes still work",
+      "cause": "The workspace exceeded the Builder tier's 500,000 CorePlus calls for the calendar month.",
+      "resolution": "Subscribe to Silver in the Developer Portal (the block lifts within about 1 hour), or wait for the reset on the 1st. Reduce reads with CDC and webhooks."
+    },
+    {
+      "symptom": "Production > Keys shows the questionnaire but no Show Credentials toggle",
+      "cause": "App Details are incomplete, or the App Assessment Questionnaire isn't submitted or approved yet (or was rejected).",
+      "resolution": "Complete every App Details field and submit the questionnaire. Check status on the dashboard and open a developer support ticket if it stalls."
+    }
+  ],
+  "agent_vs_you": {
+    "agent_can": [
+      "Fetch the discovery document and generate OAuth config for sandbox and production",
+      "Write the authorize redirect, callback (state check, realmId capture, 302 response) and token exchange",
+      "Implement encrypted token storage, per-realm refresh locking and 5-year-cap tracking",
+      "Run sandbox test calls and connect/disconnect/reconnect tests, and log intuit_tid",
+      "Draft EULA, privacy policy and launch/disconnect page content",
+      "Draft questionnaire answers on token handling, error handling and data use",
+      "Estimate monthly CorePlus usage and propose CDC/webhook optimizations"
+    ],
+    "you_must": [
+      "Create the Intuit Developer account and accept the Developer Terms",
+      "Enter production App Details and submit the App Assessment Questionnaire (attestation)",
+      "Approve and host the legal documents (EULA, privacy policy)",
+      "Add a payment method and choose a paid App Partner tier if reads exceed 500,000/month",
+      "Click through the consent flow with a real QuickBooks company for the first production test",
+      "Handle App Store review calls, reviewer test credentials and security remediation, if you list"
+    ]
+  },
+  "evidence": {
+    "claims": [
+      {
+        "claim": "The authorization endpoint is https://appcenter.intuit.com/connect/oauth2 and the token endpoint is https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer, both published in the production and sandbox discovery documents. Only client_secret_post/basic auth methods are listed, and no code_challenge_methods_supported field.",
+        "status": "tested",
+        "source_urls": [
+          "https://developer.api.intuit.com/.well-known/openid_configuration",
+          "https://developer.api.intuit.com/.well-known/openid_sandbox_configuration"
+        ],
+        "note": "Both documents are identical except for the userinfo host (sandbox-accounts vs accounts.platform.intuit.com)."
+      },
+      {
+        "claim": "Access tokens last 3,600 seconds. Refresh tokens last 100 days rolling, their value rotates every 24 hours, and they have a 5-year maximum validity.",
+        "status": "documented",
+        "source_urls": [
+          "https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/faq"
+        ],
+        "note": "Read via the static docs mirror static.developer.intuit.com/output_html/qbo/docs/..."
+      },
+      {
+        "claim": "The 5-year cap is a hard limit that refreshing doesn't extend. x_refresh_token_hard_expires_in is returned only when the request sends x-include-refresh-token-hard-expires-in: true.",
+        "status": "documented",
+        "source_urls": [
+          "https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/oauth-2.0",
+          "https://github.com/intuit/oauth-jsclient/blob/master/CHANGELOG.md",
+          "https://github.com/intuit/QuickBooks-V3-DotNET-SDK/issues/374"
+        ],
+        "note": "Intuit's JS SDK 4.2.4 added the opt-in header. A .NET SDK collaborator confirmed on Nov 23, 2026 that refreshing doesn't extend the cap."
+      },
+      {
+        "claim": "First 5-year expiries: Feb 2027 for granular/restricted-scope tokens (generated from Feb 2022), Oct 2028 for accounting/payment-scope tokens (generated from Oct 2023).",
+        "status": "reported",
+        "source_urls": [
+          "https://blogs.intuit.com/2025/11/12/important-changes-to-refresh-token-policy",
+          "https://www.apideck.com/blog/how-to-integrate-your-app-with-quickbooks-online"
+        ],
+        "note": "This is from Intuit's own developer blog (now on Medium), but the page returned 403 to our fetch, so the dates come from search-index excerpts and Apideck. Both dates are upcoming as of 2026-12-05."
+      },
+      {
+        "claim": "Production Client ID/secret are visible only after the App Assessment Questionnaire is approved, and the questionnaire is mandatory even for private apps.",
+        "status": "documented",
+        "source_urls": [
+          "https://developer.intuit.com/app/developer/qbo/docs/go-live/publish-app",
+          "https://developer.intuit.com/app/developer/qbo/docs/get-started/get-client-id-and-client-secret"
+        ],
+        "note": "Approval turnaround isn't published."
+      },
+      {
+        "claim": "Builder tier is free with 500,000 CorePlus calls per calendar month per workspace, and calls above that are blocked. Silver is $300/month (US) with 1M credits and $3.50 per 1,000 overage. Metering began Nov 3, 2025. Sandbox, OAuth, Payments, Desktop and Workforce APIs aren't metered.",
+        "status": "documented",
+        "source_urls": [
+          "https://developer.intuit.com/app/developer/qbo/docs/get-started/partner-faq"
+        ],
+        "note": "Partner FAQ last updated 2026-10-29. The Silver price and overage come from the FAQ's worked example. The full rate card is in a help article we couldn't render."
+      },
+      {
+        "claim": "Gold is $1,700/month and Platinum $4,500/month (up to 75M credits, $0.25 per 1,000 overage).",
+        "status": "reported",
+        "source_urls": [
+          "https://www.apideck.com/blog/quickbooks-api-pricing-and-the-intuit-app-partner-program"
+        ],
+        "note": "Third-party figures from Sep 2025. Not verified on an Intuit page."
+      },
+      {
+        "claim": "App Store review: kickoff email within 2 business days, technical review response within 10 business days, security review up to 30 business days from scan start, marketing review 5 business days.",
+        "status": "documented",
+        "source_urls": [
+          "https://developer.intuit.com/app/developer/qbo/docs/go-live/list-on-the-app-store/what-to-expect-during-the-review"
+        ],
+        "note": "Updated July 2026 per the release notes. Real-world reports (vendor blog citing forum posts) range from 6 weeks to 6+ months."
+      },
+      {
+        "claim": "Redirect URIs must be HTTPS with no IP addresses and no query parameters. http://localhost works for Development keys but is rejected for Production.",
+        "status": "documented",
+        "source_urls": [
+          "https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/faq",
+          "https://github.com/intuit/quickbooks-online-mcp-server"
+        ],
+        "note": "The localhost exception for sandbox comes from Intuit's own MCP server README, not the OAuth reference."
+      },
+      {
+        "claim": "PKCE support is not documented. The discovery document doesn't advertise code_challenge_methods_supported, and Intuit's JS SDK has no PKCE code.",
+        "status": "inferred",
+        "source_urls": [
+          "https://developer.api.intuit.com/.well-known/openid_configuration",
+          "https://github.com/intuit/oauth-jsclient"
+        ],
+        "note": "Couldn't be tested without a real client_id, because the authorize endpoint redirects to sign-in first."
+      },
+      {
+        "claim": "Unauthenticated or bad-token calls to both the sandbox and production Accounting API return 401 with AuthenticationFailed, errorCode 003200.",
+        "status": "tested",
+        "source_urls": [
+          "https://quickbooks.api.intuit.com/v3/company/123/companyinfo/123"
+        ],
+        "note": ""
+      },
+      {
+        "claim": "Apps on the App Store, and any app with over 500 connections, are reviewed annually. Critical/high/medium findings must be fixed within 2 weeks.",
+        "status": "documented",
+        "source_urls": [
+          "https://developer.intuit.com/app/developer/qbo/docs/go-live/publish-app/security-requirements"
+        ],
+        "note": ""
+      },
+      {
+        "claim": "Sandbox: up to 10 sandbox companies, region-specific, valid for two years.",
+        "status": "documented",
+        "source_urls": [
+          "https://developer.intuit.com/app/developer/qbo/docs/develop/sandboxes/manage-your-sandboxes"
+        ],
+        "note": ""
+      }
+    ],
+    "probes": [
+      {
+        "kind": "oauth_metadata",
+        "target": "GET https://developer.api.intuit.com/.well-known/openid_configuration",
+        "result": "HTTP 200 JSON. issuer https://oauth.platform.intuit.com/op/v1, authorization_endpoint https://appcenter.intuit.com/connect/oauth2, token_endpoint https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer, userinfo https://accounts.platform.intuit.com/v1/openid_connect/userinfo, revocation https://developer.api.intuit.com/v2/oauth2/tokens/revoke. response_types [code]. scopes_supported only lists openid/email/profile/address/phone. token_endpoint_auth_methods client_secret_post and client_secret_basic. No code_challenge_methods_supported. claims include realmid.",
+        "ok": true
+      },
+      {
+        "kind": "oauth_metadata",
+        "target": "GET https://developer.api.intuit.com/.well-known/openid_sandbox_configuration",
+        "result": "HTTP 200 JSON. Identical to production except userinfo_endpoint https://sandbox-accounts.platform.intuit.com/v1/openid_connect/userinfo. The authorize and token endpoints are the same for sandbox and production.",
+        "ok": true
+      },
+      {
+        "kind": "oauth_metadata",
+        "target": "GET https://oauth.platform.intuit.com/.well-known/openid-configuration and https://appcenter.intuit.com/.well-known/oauth-authorization-server",
+        "result": "HTTP 404 and HTTP 403 (nginx) respectively. There is no RFC 8414 metadata at the standard paths. Intuit uses its own underscore-named paths on developer.api.intuit.com.",
+        "ok": false
+      },
+      {
+        "kind": "authorize_endpoint",
+        "target": "GET https://appcenter.intuit.com/connect/oauth2?client_id=ABfakeclientid123&response_type=code&scope=com.intuit.quickbooks.accounting&redirect_uri=https://example.com/cb&state=xyz",
+        "result": "HTTP 301 to https://appcenter.intuit.com/app/connect/oauth2?... and then HTTP 302 to https://accounts.intuit.com/app/sign-in?...&app_group=QBO. The fake client_id and unregistered redirect_uri weren't rejected before sign-in, so validation happens after login.",
+        "ok": true
+      },
+      {
+        "kind": "token_endpoint",
+        "target": "POST https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer (Basic fakeid:fakesecret, grant_type=authorization_code, code=bogus)",
+        "result": "HTTP 401, WWW-Authenticate: Basic realm=\"Intuit\", body {\"error\":\"invalid_client\"}. The same response came back with no auth header and with grant_type=refresh_token. GET returns HTTP 405.",
+        "ok": true
+      },
+      {
+        "kind": "revocation_endpoint",
+        "target": "POST https://developer.api.intuit.com/v2/oauth2/tokens/revoke (Basic fake creds, {\"token\":\"bogus\"})",
+        "result": "HTTP 401 {\"error\":\"invalid_client\",\"error_description\":\"The token could not be revoked.\"}",
+        "ok": true
+      },
+      {
+        "kind": "api_endpoint",
+        "target": "GET https://sandbox-quickbooks.api.intuit.com/v3/company/123/companyinfo/123 (no token) and https://quickbooks.api.intuit.com/... (Bearer bogus)",
+        "result": "Both return HTTP 401 with fault.error[0] message=AuthenticationFailed; errorCode=003200; statusCode=401, code 3200, type AUTHENTICATION.",
+        "ok": true
+      },
+      {
+        "kind": "userinfo_endpoint",
+        "target": "GET https://accounts.platform.intuit.com/v1/openid_connect/userinfo (Bearer bogus)",
+        "result": "HTTP 401 {\"code\":\"AuthenticationFailed\",\"type\":\"INPUT\",...}",
+        "ok": true
+      },
+      {
+        "kind": "url_check",
+        "target": "https://developer.intuit.com/app/developer/dashboard and /app/developer/playground",
+        "result": "Dashboard returns HTTP 200 (SPA shell). The OAuth Playground 302s to accounts.intuit.com sign-in (app_group=ExternalDeveloperPortal).",
+        "ok": true
+      },
+      {
+        "kind": "url_check",
+        "target": "https://mcp.api.intuit.com/.well-known/oauth-authorization-server",
+        "result": "HTTP 403. No hosted Intuit MCP authorization server was found. Intuit's official MCP server is a local, open-source package (github.com/intuit/quickbooks-online-mcp-server, last pushed 2026-09-15) that uses your own app's keys.",
+        "ok": false
+      }
+    ],
+    "sources": [
+      {
+        "title": "Authorization FAQ (QuickBooks Online)",
+        "url": "https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/faq",
+        "official": true
+      },
+      {
+        "title": "Set up OAuth 2.0 (QuickBooks Online)",
+        "url": "https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/oauth-2.0",
+        "official": true
+      },
+      {
+        "title": "Publish your app",
+        "url": "https://developer.intuit.com/app/developer/qbo/docs/go-live/publish-app",
+        "official": true
+      },
+      {
+        "title": "Get the Client ID and Client Secret for your app",
+        "url": "https://developer.intuit.com/app/developer/qbo/docs/get-started/get-client-id-and-client-secret",
+        "official": true
+      },
+      {
+        "title": "Intuit App Partner Program FAQ (updated 2026-10-29)",
+        "url": "https://developer.intuit.com/app/developer/qbo/docs/get-started/partner-faq",
+        "official": true
+      },
+      {
+        "title": "What to expect during the app review process",
+        "url": "https://developer.intuit.com/app/developer/qbo/docs/go-live/list-on-the-app-store/what-to-expect-during-the-review",
+        "official": true
+      },
+      {
+        "title": "Security requirements",
+        "url": "https://developer.intuit.com/app/developer/qbo/docs/go-live/publish-app/security-requirements",
+        "official": true
+      },
+      {
+        "title": "Publishing requirements and guidelines (platform requirements)",
+        "url": "https://developer.intuit.com/app/developer/qbo/docs/go-live/publish-app/platform-requirements",
+        "official": true
+      },
+      {
+        "title": "Learn about scopes",
+        "url": "https://developer.intuit.com/app/developer/qbo/docs/learn/scopes",
+        "official": true
+      },
+      {
+        "title": "QuickBooks Online release notes",
+        "url": "https://developer.intuit.com/app/developer/qbo/docs/release-notes/general-release-notes",
+        "official": true
+      },
+      {
+        "title": "Important changes to refresh token policy (Intuit Developer Blog, Nov 12, 2025)",
+        "url": "https://blogs.intuit.com/2025/11/12/important-changes-to-refresh-token-policy",
+        "official": true
+      },
+      {
+        "title": "intuit/oauth-jsclient CHANGELOG (4.2.4 hard-expiry header)",
+        "url": "https://github.com/intuit/oauth-jsclient/blob/master/CHANGELOG.md",
+        "official": true
+      },
+      {
+        "title": "intuit/quickbooks-online-mcp-server README",
+        "url": "https://github.com/intuit/quickbooks-online-mcp-server",
+        "official": true
+      },
+      {
+        "title": "QuickBooks-V3-DotNET-SDK issue #374 (refresh token hard limit explained)",
+        "url": "https://github.com/intuit/QuickBooks-V3-DotNET-SDK/issues/374",
+        "official": false
+      },
+      {
+        "title": "Apideck: QuickBooks API pricing and the Intuit App Partner Program",
+        "url": "https://www.apideck.com/blog/quickbooks-api-pricing-and-the-intuit-app-partner-program",
+        "official": false
+      },
+      {
+        "title": "Apideck: QuickBooks security review - what Intuit requires each year",
+        "url": "https://www.apideck.com/blog/quickbooks-security-review",
+        "official": false
+      },
+      {
+        "title": "Satva Solutions: How long does Intuit App Store approval take? (2026)",
+        "url": "https://satvasolutions.com/blog/intuit-app-store-approval-timeline-developer-guide",
+        "official": false
+      },
+      {
+        "title": "Railz: Steps to complete the QuickBooks Online App Assessment Questionnaire",
+        "url": "https://help.railz.ai/en/articles/6395617-steps-to-complete-the-quickbooks-online-app-assessment-questionnaire",
+        "official": false
+      },
+      {
+        "title": "Composio QuickBooks toolkit KB (managed OAuth available)",
+        "url": "https://docs.composio.dev/kb/guide/toolkits-quickbooks",
+        "official": false
+      }
+    ],
+    "uncertainties": [
+      "How long App Assessment Questionnaire approval takes: Intuit publishes no SLA. A search-index excerpt of Intuit's FAQ says status shows within about 5 minutes of submitting (that's status, not approval), and third parties range from 'fast' to 'budget 1-3 weeks'.",
+      "PKCE: not documented, not advertised in discovery, and impossible to test without a real client_id because the authorize endpoint goes to sign-in first. Treat it as unsupported and rely on the client secret plus state.",
+      "Exact dates for the 5-year cap's first expiries (Feb 2027 granular/restricted, Oct 2028 accounting/payment) come from Intuit's blog via search excerpts. The blog itself (Medium) returned 403.",
+      "Gold and Platinum prices and credit amounts: only third-party figures; Intuit's rate-card help article didn't render.",
+      "Whether an App Store listing needs Silver or Gold/Platinum: the partner FAQ says Builder listings must subscribe to Silver to avoid delisting, but also footnotes that listing is 'available to Gold and Platinum partners'.",
+      "Whether the questionnaire must be repeated periodically: the annual cycle is documented for security reviews (listed apps, or over 500 connections), not for the questionnaire.",
+      "Exact wording of the redirect-mismatch error page wasn't observed live (it appears only after sign-in). The string comes from Intuit community posts."
+    ]
+  },
+  "next_step": "Sign in at https://developer.intuit.com, create an app with the com.intuit.quickbooks.accounting scope, add http://localhost:8000/callback under Keys and credentials > Development, and complete one sandbox OAuth round-trip to GET /v3/company/{realmId}/companyinfo/{realmId} on sandbox-quickbooks.api.intuit.com.",
+  "meta": {
+    "origin": "curated",
+    "generated_at": "2026-12-05T07:38:23.731Z",
+    "method": "Agent research (official docs + live probes) reviewed by hand; see research/quickbooks.md"
+  }
+}

@@ -1,0 +1,538 @@
+{
+  "app": {
+    "name": "Linear",
+    "slug": "linear",
+    "website": "https://linear.app",
+    "category": "Developer tools / Project management",
+    "developer_docs_url": "https://linear.app/developers"
+  },
+  "summary": "Linear OAuth is fully self-serve. You create an OAuth2 application in a workspace you admin, flip its distribution to Public so other workspaces can install it, and you can run a real authorization-code flow the same day with no Linear review. Effort mostly depends on whether your agent should act as the user (default) or as its own app identity (actor=app, the 'Linear for Agents' model). The app identity requires a workspace admin to install it, plus agent-session webhooks and refresh-token handling, because access tokens now expire after 24 hours.",
+  "verdict": {
+    "difficulty": "easy",
+    "reason": "Registration is self-serve with no review, scopes and endpoints are well documented, and PKCE, refresh, revoke and client credentials are all supported (confirmed by live metadata at api.linear.app/.well-known/oauth-authorization-server). The work that remains: build refresh-token rotation (24h access tokens, 30-day refresh tokens) and, for actor=app agents, admin-only installs and agent-session webhooks. Listing in the integrations directory is optional and only affects discoverability.",
+    "can_start_today": true,
+    "approval_needed_for_production": "no"
+  },
+  "time_estimate": {
+    "hands_on": "30 min - 2 days",
+    "approval_wait": "None",
+    "total_to_production": "Same day - 2 days",
+    "notes": "Hands-on: 30-60 min for a working user-actor OAuth flow; 1-2 days for a production-grade actor=app agent (webhooks, agent session activities, token refresh storage). Approval wait: None to go live. Optional integrations directory listing: undocumented timeline (no official SLA found).. To production: Same day to 2 days of engineering; no provider wait. The only external gate is per customer: in workspaces that turned on third-party application approvals (any paid plan), an admin must approve your app before members can install it, and actor=app installs always need a workspace admin. If your agent is an MCP client, it can use mcp.linear.app with dynamic client registration and skip app registration entirely."
+  },
+  "auth": {
+    "protocol": "OAuth 2.0 authorization code (with optional PKCE), refresh_token, client_credentials; jwt-bearer grant also advertised in metadata",
+    "registration": "self_serve",
+    "dynamic_client_registration": "supported_for_mcp_only",
+    "pkce": "supported",
+    "token_notes": "Authorization-code access tokens last 24 hours (expires_in ~86399) and come with a refresh token that expires 30 days after issuance. Each refresh returns a new pair with a fresh 30-day lifetime. API use does NOT extend it, so a user idle for 30 days must re-authorize. Always store the returned refresh token. Retrying with the same refresh token works for 30 minutes if a refresh response is lost. Timeline: changelog of Sep 18, 2025 said new apps issue refresh tokens from Oct 1, 2025, with existing apps to migrate by Apr 1, 2026; current docs say all OAuth2 apps were migrated on Apr 1, 2026, so non-expiring OAuth tokens are gone. Client-credentials tokens use the app actor, last 30 days, have no refresh token, and are limited to about 1,000 per app and workspace, enforced by asynchronous cleanup that keeps the most recently used tokens (not a strict issuance ceiling). Rotating the client secret revokes client-credentials tokens but not authorization-code pairs. Personal API keys still exist separately for single-user scripts. Revoke via POST https://api.linear.app/oauth/revoke.",
+    "authorize_url": "https://linear.app/oauth/authorize",
+    "token_url": "https://api.linear.app/oauth/token",
+    "developer_console_url": "https://linear.app/settings/api/applications/new",
+    "app_types": "There is one OAuth2 application type, but two install modes chosen at authorize time. (1) actor=user (default): the agent acts as the human who authorized it; any member can install. (2) actor=app: the app gets its own workspace user that can be @mentioned and delegated issues (app:mentionable, app:assignable). This is the 'Linear for Agents' model; it requires a workspace admin to install, can't request admin scope, and its tokens can't act for the authorizing user. Enable client credentials on the app only for server-to-server use with no user present. Set distribution to Public to allow other workspaces to install; the default is Private (single workspace)."
+  },
+  "review": {
+    "required": "never",
+    "name": "Integration directory listing (optional)",
+    "process": "No review is needed to use the API or let other workspaces install a Public app. Optionally, submit the integration directory form with a 320px color icon, a 320px monochrome icon and 1-3 showcase images, and send assets to integrations@linear.app. Linear curates listings.",
+    "typical_duration": "Not documented; listing is optional and does not gate installs",
+    "triggers": [
+      "Only if you want a listing at linear.app/integrations",
+      "Per customer workspace: third-party application approvals enabled by that workspace's admin"
+    ],
+    "what_reviewers_check": [
+      "Useful to the Linear community and built by a formal company (hobbyist and 'low-effort/vibe coded' apps generally not accepted)",
+      "Unique name that does not contain 'Linear'; no 'official Linear integration' or 'verified Linear app' claims",
+      "Listing copy and showcase images that show actual functionality rather than plain screenshots"
+    ]
+  },
+  "steps": [
+    {
+      "phase": "prerequisites",
+      "title": "Pick or create a dedicated Linear workspace to own the app",
+      "detail": "Linear recommends a dedicated workspace for managing the OAuth app, because every admin of the owning workspace can see and edit it (and its client secret). Free workspaces work for development. You need admin rights there.",
+      "owner": "you",
+      "time": "5-10 min",
+      "url": "https://linear.app/join"
+    },
+    {
+      "phase": "prerequisites",
+      "title": "Decide: user actor, app actor, or MCP",
+      "detail": "Choose actor=user if the agent should act as the human. Choose actor=app for a mentionable or delegatable agent identity: admin-only install, no admin scope, not a billable seat. If your agent is already an MCP client and only needs issue, project or comment tools, consider mcp.linear.app with dynamic client registration instead of registering an app at all.",
+      "owner": "agent",
+      "time": "15 min",
+      "url": "https://linear.app/developers/agents"
+    },
+    {
+      "phase": "create_app",
+      "title": "Create the OAuth2 application",
+      "detail": "Go to Settings > API > OAuth applications > New (direct URL below). Fill in the name (must not contain 'Linear'), developer name, homepage URL, icon and callback (redirect) URLs. You can register up to 32 exact HTTP or HTTPS redirect URIs. Optionally pre-fill it from an OAuth app manifest (JSON or URL params). Copy the client_id and client_secret.",
+      "owner": "you",
+      "time": "5-10 min",
+      "url": "https://linear.app/settings/api/applications/new"
+    },
+    {
+      "phase": "configure",
+      "title": "Set distribution to Public",
+      "detail": "New apps default to Private and can only be installed in the owning workspace. Toggle Public (distribution: public in the manifest) so other customers' workspaces can install it. This takes effect immediately with no review.",
+      "owner": "you",
+      "time": "1 min",
+      "url": "https://linear.app/developers/oauth-app-manifests"
+    },
+    {
+      "phase": "configure",
+      "title": "Configure webhooks (required for actor=app agents)",
+      "detail": "Enable webhooks on the app and select 'Agent session events', which you need to get mention and delegation notifications. Optionally add Inbox notifications and Permission changes. Webhook URL must be public https (no localhost/private IPs). Verify the webhook signing secret.",
+      "owner": "agent",
+      "time": "15-30 min",
+      "url": "https://linear.app/developers/agents"
+    },
+    {
+      "phase": "configure",
+      "title": "Build the authorize URL and token exchange",
+      "detail": "Redirect to https://linear.app/oauth/authorize?client_id=...&redirect_uri=...&response_type=code&scope=read,write&state=...&actor=app (comma-separated scopes; add prompt=consent to let a user connect another workspace). Add code_challenge plus S256 for PKCE. Exchange at POST https://api.linear.app/oauth/token (form-encoded) with grant_type=authorization_code. After install, call the GraphQL query viewer { id } and store the per-workspace app user ID with the tokens.",
+      "owner": "agent",
+      "time": "30-60 min",
+      "url": "https://linear.app/developers/oauth-2-0-authentication"
+    },
+    {
+      "phase": "configure",
+      "title": "Implement refresh-token rotation",
+      "detail": "Access tokens expire in 24h. Refresh with grant_type=refresh_token and persist the NEW refresh token every time. Refresh tokens hard-expire 30 days after issuance unless refreshed, so run a background refresh for idle installs. On invalid_grant ('Invalid refresh token'), mark the connection broken and prompt the user to re-authorize.",
+      "owner": "agent",
+      "time": "1-2 h",
+      "url": "https://linear.app/developers/oauth-2-0-authentication"
+    },
+    {
+      "phase": "test",
+      "title": "Install into a second test workspace",
+      "detail": "Create or use a second workspace where you are admin and run the full flow from there to confirm Public distribution, scopes and actor=app behavior. Mention and delegate an issue to the agent. Emit a 'thought' activity within 10 seconds of the first agent-session webhook.",
+      "owner": "you",
+      "time": "20-40 min",
+      "url": ""
+    },
+    {
+      "phase": "go_live",
+      "title": "Write customer install guidance about admin approval",
+      "detail": "Tell customers that actor=app installs need a workspace admin. Also tell them that if their workspace enabled third-party application approvals (Settings > Administration > Security), members will see a 'request approval' screen until an admin approves the app.",
+      "owner": "agent",
+      "time": "20 min",
+      "url": "https://linear.app/docs/third-party-application-approvals"
+    },
+    {
+      "phase": "go_live",
+      "title": "(Optional) Submit to the integrations directory",
+      "detail": "Fill the directory form and send the 320px color and mono icons and 1-3 showcase images to integrations@linear.app. Purely for discoverability; installs work without it.",
+      "owner": "you",
+      "time": "1-2 h prep + undocumented wait",
+      "url": "https://linear.app/developers/integration-directory"
+    },
+    {
+      "phase": "maintain",
+      "title": "Handle revocation, permission changes and secret rotation",
+      "detail": "Listen for OAuthAuthorization or PermissionChange webhooks (admins can change team access at any time). Revoke tokens on disconnect via POST /oauth/revoke. Note that rotating the client secret kills client-credentials tokens but not authorization-code pairs, and refreshes must then use the new secret.",
+      "owner": "agent",
+      "time": "1-2 h",
+      "url": "https://linear.app/developers/oauth-2-0-authentication"
+    }
+  ],
+  "requirements": [
+    {
+      "item": "Linear workspace where you are admin (dedicated one recommended)",
+      "needed_for": "both",
+      "note": "All admins of the owning workspace can access the app config and secret."
+    },
+    {
+      "item": "Exact HTTPS redirect URI(s)",
+      "needed_for": "both",
+      "note": "1-32 absolute http/https URIs; must match exactly at token exchange."
+    },
+    {
+      "item": "Public HTTPS webhook endpoint",
+      "needed_for": "production",
+      "note": "Required for actor=app agents (Agent session events); loopback, private hosts and linear.app are rejected."
+    },
+    {
+      "item": "Secure token store with per-workspace refresh tokens and app user id",
+      "needed_for": "production",
+      "note": "24h access tokens and 30-day rolling refresh tokens."
+    },
+    {
+      "item": "Second Linear workspace for testing Public install",
+      "needed_for": "development",
+      "note": "Free workspace is fine."
+    },
+    {
+      "item": "Company identity, icons and showcase images",
+      "needed_for": "production",
+      "note": "Only if you want the optional directory listing."
+    }
+  ],
+  "scopes": [
+    {
+      "scope": "read",
+      "use_for": "Read issues, projects, teams, comments",
+      "sensitivity": "basic",
+      "note": "Default; always included."
+    },
+    {
+      "scope": "write",
+      "use_for": "Broad write access to everything the actor can modify",
+      "sensitivity": "sensitive",
+      "note": "Docs advise using targeted scopes when possible."
+    },
+    {
+      "scope": "issues:create",
+      "use_for": "Create issues (and attachments) without full write",
+      "sensitivity": "basic",
+      "note": "Good least-privilege option for intake agents."
+    },
+    {
+      "scope": "comments:create",
+      "use_for": "Post comments without full write",
+      "sensitivity": "basic",
+      "note": ""
+    },
+    {
+      "scope": "app:assignable",
+      "use_for": "Let users delegate issues to the agent",
+      "sensitivity": "sensitive",
+      "note": "actor=app only; app becomes issue delegate, not assignee; cannot be project lead or member."
+    },
+    {
+      "scope": "app:mentionable",
+      "use_for": "Let users @mention the agent in issues, documents and editors",
+      "sensitivity": "sensitive",
+      "note": "actor=app only; pair with Agent session event webhooks."
+    },
+    {
+      "scope": "admin",
+      "use_for": "Admin-level endpoints",
+      "sensitivity": "admin",
+      "note": "User actor only; not allowed with actor=app. Avoid unless essential."
+    },
+    {
+      "scope": "timeSchedule:write, oauth:create, customer:read/write, initiative:read/write, customView:read",
+      "use_for": "Niche: schedules, creating OAuth clients, customers, initiatives, shared views",
+      "sensitivity": "sensitive",
+      "note": "customer, initiative and customView scopes are actor=app only."
+    }
+  ],
+  "gotchas": [
+    {
+      "title": "Apps are Private by default",
+      "detail": "Until you toggle Public (distribution: public), only the owning workspace can install the app, and installs from customer workspaces fail. There is no review behind the toggle; the default just catches people out.",
+      "severity": "warning"
+    },
+    {
+      "title": "Refresh tokens hard-expire after 30 days unless refreshed",
+      "detail": "Since Apr 1, 2026 every OAuth app issues 24h access tokens plus refresh tokens. API usage does not extend the refresh token; only refreshing does. Idle integrations silently die with invalid_grant unless you refresh proactively. Old 'Linear tokens never expire' advice is outdated.",
+      "severity": "blocker"
+    },
+    {
+      "title": "actor=app needs a workspace admin and separates identities",
+      "detail": "App-actor installs require admin permission, cannot use the admin scope, and app tokens can no longer act as the authorizing user. If you need both, authorize twice (once with actor=app, once without). actor=application is deprecated and replaced by actor=app.",
+      "severity": "warning"
+    },
+    {
+      "title": "Customer workspaces may require app approval",
+      "detail": "Any paid workspace can enable third-party application approvals (Settings > Administration > Security). Members then see a request-approval screen and your install stalls until an admin approves. Docs do not say whether this also gates MCP clients.",
+      "severity": "warning"
+    },
+    {
+      "title": "Client credentials replace user installs",
+      "detail": "Switching an installation to client_credentials replaces its authorization-code install, and requesting new scopes replaces the existing app-actor credentials. There is also a 1,000-token cap per app. Don't mint a new token per request.",
+      "severity": "info"
+    },
+    {
+      "title": "Scopes are comma-separated",
+      "detail": "Linear expects scope=read,write (commas), not space-separated like most providers.",
+      "severity": "info"
+    }
+  ],
+  "blockers": [
+    {
+      "symptom": "{\"error\":\"invalid_client\",\"error_description\":\"Invalid client: client is invalid\"} (HTTP 400 from /oauth/token)",
+      "cause": "Wrong or unknown client_id or client_secret, a secret that was rotated, or an app that was deleted.",
+      "resolution": "Re-copy credentials from the app settings page; after a secret rotation update all refresh calls to the new secret."
+    },
+    {
+      "symptom": "{\"error\":\"invalid_grant\",\"error_description\":\"Invalid refresh token\"}",
+      "cause": "Refresh token expired (30 days), already rotated (you stored the old one), or revoked by the user or admin.",
+      "resolution": "Persist the new refresh token on every refresh, refresh proactively before 30 days, otherwise send the user through authorize again."
+    },
+    {
+      "symptom": "Customer can't install: approval request screen, or 'admin permissions required' for agent install",
+      "cause": "Workspace has third-party app approvals on, or actor=app install attempted by a non-admin.",
+      "resolution": "Ask the workspace admin to approve the app or perform the install themselves."
+    },
+    {
+      "symptom": "\"Client does not support the client_credentials grant type\"",
+      "cause": "Client credentials not enabled on the OAuth app.",
+      "resolution": "Edit the app and enable client credentials tokens, or use the authorization-code flow."
+    },
+    {
+      "symptom": "Install from another workspace fails or app not offered",
+      "cause": "App left at default Private distribution.",
+      "resolution": "Toggle Public on the OAuth application (distribution: public)."
+    }
+  ],
+  "agent_vs_you": {
+    "agent_can": [
+      "Generate the OAuth app manifest (name, redirect URIs, webhook resourceTypes, distribution: public)",
+      "Write the authorize URL, PKCE, token exchange, refresh rotation and revoke code",
+      "Implement agent-session webhook handling and signature verification",
+      "Probe endpoints and debug invalid_client and invalid_grant errors",
+      "Draft customer admin-approval instructions and directory listing copy",
+      "Alternatively wire up mcp.linear.app via MCP with dynamic client registration"
+    ],
+    "you_must": [
+      "Log into Linear as a workspace admin and click create on the OAuth application",
+      "Copy and store the client secret securely and decide who in the owning workspace is admin",
+      "Toggle the app to Public",
+      "Click through the consent screen in test workspaces (admin needed for actor=app)",
+      "Submit the optional directory form and assets as a company"
+    ]
+  },
+  "evidence": {
+    "claims": [
+      {
+        "claim": "Authorize endpoint https://linear.app/oauth/authorize, token https://api.linear.app/oauth/token, revoke https://api.linear.app/oauth/revoke",
+        "status": "tested",
+        "source_urls": [
+          "https://api.linear.app/.well-known/oauth-authorization-server",
+          "https://linear.app/developers/oauth-2-0-authentication"
+        ],
+        "note": "Advertised in live RFC 8414 metadata on api.linear.app."
+      },
+      {
+        "claim": "PKCE supported (S256); public clients (auth method 'none') supported",
+        "status": "tested",
+        "source_urls": [
+          "https://api.linear.app/.well-known/oauth-authorization-server"
+        ],
+        "note": "Metadata lists code_challenge_methods_supported [S256] and token_endpoint_auth_methods_supported includes none. Docs also list 'plain'."
+      },
+      {
+        "claim": "client_credentials grant supported (must be enabled per app)",
+        "status": "tested",
+        "source_urls": [
+          "https://api.linear.app/.well-known/oauth-authorization-server",
+          "https://linear.app/developers/oauth-2-0-authentication"
+        ],
+        "note": "Grant is listed in metadata; the per-app enable requirement is documented only."
+      },
+      {
+        "claim": "Access tokens 24h; refresh tokens 30 days, not extended by API use; all OAuth apps migrated Apr 1, 2026",
+        "status": "documented",
+        "source_urls": [
+          "https://linear.app/developers/oauth-2-0-authentication",
+          "https://linear.app/changelog/2025-09-19-auto-apply-triage-suggestions"
+        ],
+        "note": "Changelog dated Sep 18, 2025: new apps from Oct 1, 2025; existing apps by Apr 1, 2026."
+      },
+      {
+        "claim": "Apps default to Private and need distribution Public to be installable by other workspaces; no review",
+        "status": "documented",
+        "source_urls": [
+          "https://linear.app/developers/oauth-app-manifests",
+          "https://nango.dev/docs/api-integrations/linear/how-to-register-your-own-linear-api-oauth-app"
+        ],
+        "note": "Manifest docs define distribution private/public, default private; the UI 'Public' toggle is described in third-party guides."
+      },
+      {
+        "claim": "actor=app installs require workspace admin, cannot request admin scope, and agents are not billable users",
+        "status": "documented",
+        "source_urls": [
+          "https://linear.app/developers/agents"
+        ],
+        "note": ""
+      },
+      {
+        "claim": "Integration directory listing is optional and curated (formal companies, no hobbyist apps)",
+        "status": "documented",
+        "source_urls": [
+          "https://linear.app/developers/integration-directory"
+        ],
+        "note": "No review timeline is published."
+      },
+      {
+        "claim": "Any paid workspace can require admin approval of third-party apps",
+        "status": "documented",
+        "source_urls": [
+          "https://linear.app/docs/third-party-application-approvals",
+          "https://linear.app/features/secure"
+        ],
+        "note": "Docs: 'Available to workspaces on any paid plan.' The features page lists App approvals under an 'Enterprise-grade security' marketing heading, not a plan gate."
+      },
+      {
+        "claim": "mcp.linear.app supports dynamic client registration, PKCE S256 and the read/write scopes",
+        "status": "tested",
+        "source_urls": [
+          "https://mcp.linear.app/.well-known/oauth-authorization-server",
+          "https://linear.app/docs/mcp"
+        ],
+        "note": "registration_endpoint https://mcp.linear.app/register; client_id_metadata_document_supported true. I did not POST to /register."
+      },
+      {
+        "claim": "MCP SSE endpoint is a deprecated fallback",
+        "status": "uncertain",
+        "source_urls": [
+          "https://linear.app/docs/mcp"
+        ],
+        "note": "Docs say it is deprecated; a live GET to https://mcp.linear.app/sse returned 404 (it may be removed, or may need specific headers)."
+      }
+    ],
+    "probes": [
+      {
+        "kind": "authorize_endpoint",
+        "target": "GET https://linear.app/oauth/authorize?client_id=fake&redirect_uri=https://example.com/cb&response_type=code&scope=read",
+        "result": "HTTP 200, Linear SPA HTML shell; no server redirect. Invalid client_id error is rendered client-side, so no error string is observable without a browser.",
+        "ok": true
+      },
+      {
+        "kind": "token_endpoint",
+        "target": "POST https://api.linear.app/oauth/token grant_type=authorization_code code=bogus client_id=fake client_secret=fake",
+        "result": "HTTP 400 {\"error\":\"invalid_client\",\"error_description\":\"Invalid client: client is invalid\"}",
+        "ok": true
+      },
+      {
+        "kind": "token_endpoint",
+        "target": "POST https://api.linear.app/oauth/token grant_type=client_credentials client_id=fake",
+        "result": "HTTP 400 invalid_client (same body); grant type accepted syntactically",
+        "ok": true
+      },
+      {
+        "kind": "token_endpoint",
+        "target": "POST https://api.linear.app/oauth/token grant_type=refresh_token refresh_token=bogus client_id=fake",
+        "result": "HTTP 400 {\"error\":\"invalid_grant\",\"error_description\":\"Invalid refresh token\"}",
+        "ok": true
+      },
+      {
+        "kind": "revoke_endpoint",
+        "target": "POST https://api.linear.app/oauth/revoke token=bogus",
+        "result": "HTTP 401 {\"error\":\"Token not found\"}",
+        "ok": true
+      },
+      {
+        "kind": "oauth_metadata",
+        "target": "https://api.linear.app/.well-known/oauth-authorization-server",
+        "result": "HTTP 200. grant_types [authorization_code, refresh_token, client_credentials, jwt-bearer]; code_challenge_methods [S256]; auth methods [client_secret_post, client_secret_basic, none]; DPoP algs ES256/RS256/ML-DSA-87; no registration_endpoint",
+        "ok": true
+      },
+      {
+        "kind": "oauth_metadata",
+        "target": "https://linear.app/.well-known/oauth-authorization-server and /.well-known/openid-configuration",
+        "result": "HTTP 200 HTML web page (not JSON) - no metadata on linear.app",
+        "ok": false
+      },
+      {
+        "kind": "oauth_metadata",
+        "target": "https://mcp.linear.app/.well-known/oauth-authorization-server",
+        "result": "HTTP 200. issuer mcp.linear.app; registration_endpoint https://mcp.linear.app/register; scopes [read, write, openid, email]; code_challenge_methods [S256]; client_id_metadata_document_supported true; grants include refresh_token and jwt-bearer (ID-JAG profile)",
+        "ok": true
+      },
+      {
+        "kind": "oauth_metadata",
+        "target": "https://mcp.linear.app/.well-known/oauth-protected-resource(/mcp)",
+        "result": "HTTP 200 resource https://mcp.linear.app/mcp, authorization_servers [https://mcp.linear.app], scopes [read, write]",
+        "ok": true
+      },
+      {
+        "kind": "mcp_endpoint",
+        "target": "POST https://mcp.linear.app/mcp (initialize, no token)",
+        "result": "HTTP 401, WWW-Authenticate: Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.linear.app/.well-known/oauth-protected-resource/mcp\", scope=\"read write\"",
+        "ok": true
+      },
+      {
+        "kind": "authorize_endpoint",
+        "target": "GET https://mcp.linear.app/authorize?client_id=fake&... (PKCE S256)",
+        "result": "HTTP 400 'Invalid client_id'",
+        "ok": true
+      },
+      {
+        "kind": "graphql",
+        "target": "POST https://api.linear.app/graphql {viewer{id}} unauthenticated",
+        "result": "HTTP 401 'Authentication required, not authenticated' (code AUTHENTICATION_ERROR)",
+        "ok": true
+      },
+      {
+        "kind": "url_check",
+        "target": "https://mcp.linear.app/sse",
+        "result": "HTTP 404",
+        "ok": false
+      },
+      {
+        "kind": "url_check",
+        "target": "https://linear.app/settings/api/applications/new",
+        "result": "HTTP 200 (SPA; login required in browser)",
+        "ok": true
+      }
+    ],
+    "sources": [
+      {
+        "title": "Linear OAuth 2.0 authentication",
+        "url": "https://linear.app/developers/oauth-2-0-authentication",
+        "official": true
+      },
+      {
+        "title": "Linear Agents (developers)",
+        "url": "https://linear.app/developers/agents",
+        "official": true
+      },
+      {
+        "title": "OAuth app manifests",
+        "url": "https://linear.app/developers/oauth-app-manifests",
+        "official": true
+      },
+      {
+        "title": "Integration directory",
+        "url": "https://linear.app/developers/integration-directory",
+        "official": true
+      },
+      {
+        "title": "Third-party application approvals",
+        "url": "https://linear.app/docs/third-party-application-approvals",
+        "official": true
+      },
+      {
+        "title": "Linear MCP server docs",
+        "url": "https://linear.app/docs/mcp",
+        "official": true
+      },
+      {
+        "title": "Agents API deprecation (actor=application -> actor=app)",
+        "url": "https://linear.app/docs/agents-api-deprecated",
+        "official": true
+      },
+      {
+        "title": "Changelog Sep 18, 2025 (refresh tokens, client_credentials)",
+        "url": "https://linear.app/changelog/2025-09-19-auto-apply-triage-suggestions",
+        "official": true
+      },
+      {
+        "title": "Nango: register your own Linear OAuth app",
+        "url": "https://nango.dev/docs/api-integrations/linear/how-to-register-your-own-linear-api-oauth-app",
+        "official": false
+      },
+      {
+        "title": "Nango: Linear refresh token invalid_grant",
+        "url": "https://nango.dev/blog/linear-oauth-refresh-token-invalid-grant",
+        "official": false
+      }
+    ],
+    "uncertainties": [
+      "Whether third-party app approvals also gate MCP dynamic-registration clients and actor=app installs is not documented.",
+      "Integration directory review timeline is not published.",
+      "The exact error string on the authorize page for an unknown or private client is rendered client-side and was not observed.",
+      "The docs list PKCE method 'plain', but live metadata advertises only S256.",
+      "MCP SSE endpoint returns 404 although docs call it a deprecated fallback; it may have been removed.",
+      "The live metadata advertises jwt-bearer grant and DPoP, which the reviewed docs don't describe."
+    ]
+  },
+  "next_step": "Log into a dedicated Linear workspace you admin, open https://linear.app/settings/api/applications/new, create the app with your exact callback URL, toggle it Public, then run one authorize -> token exchange with actor=app&scope=read,write,app:mentionable,app:assignable from a second test workspace.",
+  "meta": {
+    "origin": "curated",
+    "generated_at": "2026-12-04T15:09:29.496Z",
+    "method": "Agent research (official docs + live probes) reviewed by hand; see research/linear.md"
+  }
+}

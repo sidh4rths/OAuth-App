@@ -1,0 +1,531 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "app",
+    "summary",
+    "verdict",
+    "time_estimate",
+    "auth",
+    "review",
+    "steps",
+    "requirements",
+    "scopes",
+    "gotchas",
+    "blockers",
+    "agent_vs_you",
+    "evidence",
+    "next_step"
+  ],
+  "properties": {
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "slug",
+        "website",
+        "category",
+        "developer_docs_url"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string",
+          "description": "lowercase-kebab-case, e.g. google-gmail"
+        },
+        "website": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string",
+          "description": "e.g. Developer tools, CRM, Email, Chat"
+        },
+        "developer_docs_url": {
+          "type": "string"
+        }
+      }
+    },
+    "summary": {
+      "type": "string",
+      "description": "2-3 sentences: what the path looks like and the single biggest thing that determines effort."
+    },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "difficulty",
+        "reason",
+        "can_start_today",
+        "approval_needed_for_production"
+      ],
+      "properties": {
+        "difficulty": {
+          "type": "string",
+          "enum": [
+            "easy",
+            "moderate",
+            "hard",
+            "very_hard"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "can_start_today": {
+          "type": "boolean",
+          "description": "Can a developer get a working client_id/secret and complete a test OAuth flow today without anyone's approval?"
+        },
+        "approval_needed_for_production": {
+          "type": "string",
+          "enum": [
+            "no",
+            "depends_on_scopes",
+            "for_public_distribution",
+            "yes",
+            "unknown"
+          ]
+        }
+      }
+    },
+    "time_estimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hands_on",
+        "approval_wait",
+        "total_to_production",
+        "notes"
+      ],
+      "properties": {
+        "hands_on": {
+          "type": "string",
+          "description": "Short headline, at most 5 words: active developer time, e.g. '20-40 min' or '1-3 days'"
+        },
+        "approval_wait": {
+          "type": "string",
+          "description": "Short headline, at most 5 words: calendar wait on the provider, e.g. 'None', '3-7 business days', '4-12 weeks'"
+        },
+        "total_to_production": {
+          "type": "string",
+          "description": "Short headline, at most 6 words, e.g. 'Same day' or '6-12 weeks'"
+        },
+        "notes": {
+          "type": "string",
+          "description": "The detail behind the three headlines: what each range covers, what varies it, and where the numbers come from (official vs community)."
+        }
+      }
+    },
+    "auth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "registration",
+        "dynamic_client_registration",
+        "pkce",
+        "token_notes",
+        "authorize_url",
+        "token_url",
+        "developer_console_url",
+        "app_types"
+      ],
+      "properties": {
+        "protocol": {
+          "type": "string",
+          "description": "e.g. OAuth 2.0 authorization code"
+        },
+        "registration": {
+          "type": "string",
+          "enum": [
+            "self_serve",
+            "self_serve_with_review",
+            "partner_application",
+            "no_registration_needed",
+            "unknown"
+          ]
+        },
+        "dynamic_client_registration": {
+          "type": "string",
+          "enum": [
+            "supported",
+            "supported_for_mcp_only",
+            "not_supported",
+            "unknown"
+          ]
+        },
+        "pkce": {
+          "type": "string",
+          "enum": [
+            "required",
+            "supported",
+            "not_supported",
+            "unknown"
+          ]
+        },
+        "token_notes": {
+          "type": "string",
+          "description": "Access/refresh token lifetimes, rotation, expiry gotchas"
+        },
+        "authorize_url": {
+          "type": "string"
+        },
+        "token_url": {
+          "type": "string"
+        },
+        "developer_console_url": {
+          "type": "string"
+        },
+        "app_types": {
+          "type": "string",
+          "description": "Which kind of app to create when the provider offers several (e.g. GitHub App vs OAuth App) and why"
+        }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "required",
+        "name",
+        "process",
+        "typical_duration",
+        "triggers",
+        "what_reviewers_check"
+      ],
+      "properties": {
+        "required": {
+          "type": "string",
+          "enum": [
+            "never",
+            "depends_on_scopes",
+            "for_public_distribution",
+            "always",
+            "unknown"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "description": "Provider's name for it, e.g. 'OAuth app verification', 'Marketplace review'. Empty if none."
+        },
+        "process": {
+          "type": "string"
+        },
+        "typical_duration": {
+          "type": "string"
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "what_reviewers_check": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "phase",
+          "title",
+          "detail",
+          "owner",
+          "time",
+          "url"
+        ],
+        "properties": {
+          "phase": {
+            "type": "string",
+            "enum": [
+              "prerequisites",
+              "create_app",
+              "configure",
+              "test",
+              "go_live",
+              "maintain"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "you",
+              "provider"
+            ],
+            "description": "agent = an AI agent can do it (research, drafting, config generation, testing calls); you = needs the developer (logins, legal, payment, clicking consent); provider = waiting on the provider"
+          },
+          "time": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "Direct link for this step, or empty string"
+          }
+        }
+      }
+    },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "item",
+          "needed_for",
+          "note"
+        ],
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "needed_for": {
+            "type": "string",
+            "enum": [
+              "development",
+              "production",
+              "both"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "scopes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scope",
+          "use_for",
+          "sensitivity",
+          "note"
+        ],
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "use_for": {
+            "type": "string"
+          },
+          "sensitivity": {
+            "type": "string",
+            "enum": [
+              "basic",
+              "sensitive",
+              "restricted",
+              "admin",
+              "unknown"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "gotchas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "detail",
+          "severity"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "blocker",
+              "warning",
+              "info"
+            ]
+          }
+        }
+      }
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "symptom",
+          "cause",
+          "resolution"
+        ],
+        "properties": {
+          "symptom": {
+            "type": "string",
+            "description": "What the developer sees, e.g. an error string"
+          },
+          "cause": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "agent_vs_you": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "agent_can",
+        "you_must"
+      ],
+      "properties": {
+        "agent_can": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "you_must": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claims",
+        "probes",
+        "sources",
+        "uncertainties"
+      ],
+      "properties": {
+        "claims": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "claim",
+              "status",
+              "source_urls",
+              "note"
+            ],
+            "properties": {
+              "claim": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "tested",
+                  "documented",
+                  "reported",
+                  "inferred",
+                  "uncertain"
+                ],
+                "description": "tested = confirmed by a live probe; documented = stated in official provider docs; reported = community/third-party sources only; inferred = reasoned from indirect evidence; uncertain = conflicting or missing evidence"
+              },
+              "source_urls": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "note": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "probes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "target",
+              "result",
+              "ok"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "e.g. oauth_metadata, authorize_endpoint, url_check"
+              },
+              "target": {
+                "type": "string"
+              },
+              "result": {
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "url",
+              "official"
+            ],
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "official": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "uncertainties": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "next_step": {
+      "type": "string",
+      "description": "The single concrete thing the developer should do first, right now."
+    }
+  }
+}

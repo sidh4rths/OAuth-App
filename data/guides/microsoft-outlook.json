@@ -1,0 +1,662 @@
+{
+  "app": {
+    "name": "Microsoft Outlook (Graph)",
+    "slug": "microsoft-outlook",
+    "website": "https://outlook.com",
+    "category": "Email",
+    "developer_docs_url": "https://learn.microsoft.com/en-us/graph/outlook-mail-concept-overview"
+  },
+  "summary": "Registration is self-serve in the Microsoft Entra admin center: create a multitenant app registration ('Any Entra ID Tenant + Personal Microsoft accounts'), add delegated Graph scopes, and you can run a real OAuth flow the same day, with no Microsoft review of scopes. What decides the effort is each customer's tenant, not Microsoft. Since late 2025, tenants on the default 'Let Microsoft manage your consent settings' policy (the default for new tenants) stop users consenting to Mail.*, Calendars.*, Contacts.* and similar scopes for third-party apps, so most work and school customers need a tenant admin to grant consent. Publisher verification (free, through a verified Microsoft AI Cloud Partner Program account) removes the 'Unverified' label, but it does not lift that block.",
+  "verdict": {
+    "difficulty": "moderate",
+    "reason": "Microsoft has no app review and no scope approval, a client_id works immediately, and personal Outlook.com users can consent themselves. The friction is per customer tenant: the Microsoft-managed default consent policy now requires admin consent for mail and calendar scopes for third-party apps, and many tenants disable user consent completely. Publisher verification needs a verified Partner Center account plus a DNS-verified domain. Microsoft says this takes 3-5 business days. Community reports say it can take weeks.",
+    "can_start_today": true,
+    "approval_needed_for_production": "for_public_distribution"
+  },
+  "time_estimate": {
+    "hands_on": "1-2 days",
+    "approval_wait": "3-10 business days",
+    "total_to_production": "1-3 weeks",
+    "notes": "Hands-on: 1-2 days. About 1 hour to create a tenant and app and run a first flow. The rest goes to MSAL/token-cache and refresh handling, the 'Need admin approval' UX, an admin-consent link, and throttling/backoff. Approval wait: there is no Microsoft review of scopes. The wait is publisher verification. You need a Microsoft AI Cloud Partner Program (Partner Center) account that has passed business and employment verification. Microsoft documents 3-5 business days in Pending, and community forum reports describe several weeks when documents are questioned. Once the partner account is verified, linking the Partner One ID to the app takes minutes. Total: 1-3 weeks to a verified multitenant app. On top of that, each enterprise customer's admin must grant consent (or approve an admin consent workflow request) for mail and calendar scopes. That can take minutes or weeks and is outside your control. Personal Microsoft account (Outlook.com) users need no admin and can connect on day one. Microsoft 365 App Certification (an annual third-party audit) and Publisher Attestation (a self-assessment of about an hour) are optional."
+  },
+  "auth": {
+    "protocol": "OAuth 2.0 authorization code + OpenID Connect (Microsoft identity platform v2.0), PKCE, refresh_token grant; also device code, client credentials (app-only) and on-behalf-of",
+    "registration": "self_serve",
+    "dynamic_client_registration": "not_supported",
+    "pkce": "supported",
+    "token_notes": "Access tokens: lifetime is randomized between 60 and 90 minutes (75 on average). CAE-capable clients can get up to 24-28 hours. Refresh tokens are issued only if you request offline_access. They expire after 90 days of inactivity (MaxInactiveTime). There is no maximum age ('until-revoked'), so an RT that is used regularly keeps working (a sliding window). Each refresh returns a new RT. The old one is not revoked, but you should store the new one and discard the old. Refresh tokens sent to a 'spa' redirect URI expire after a hard 24 hours, so register a 'Web' platform for a server-side agent. Refresh and session lifetimes have not been configurable since Jan 30, 2021. Use Conditional Access sign-in frequency instead. RTs are revoked by password change or reset (non-confidential cases), by admin or user 'revoke sessions', and by Conditional Access. Handle AADSTS70008/700082 (inactivity expiry), AADSTS50173 (revoked grant) and interaction_required by re-running the interactive flow. Authorization codes last about 1 minute and are single-use. Client secrets last 24 months at most (Microsoft recommends under 12). Certificates or federated credentials are recommended for production. Token lifetime policies don't apply to apps that support personal accounts.",
+    "authorize_url": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    "token_url": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    "developer_console_url": "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+    "app_types": "Create one Microsoft Entra app registration with the 'Web' platform (confidential client with a secret or certificate) and use delegated Microsoft Graph permissions, so the agent acts as the signed-in user. For supported account types, choose 'Any Entra ID Tenant + Personal Microsoft accounts' (signInAudience AzureADandPersonalMicrosoftAccount, the /common endpoint) if you want both Microsoft 365 work mailboxes and Outlook.com users. Choose 'Multiple Entra ID tenants' (/organizations) for business only. Single tenant works only for your own org. Application permissions (app-only, client credentials) can read every mailbox in a tenant. They always need admin consent and suit back-office products, not a per-user agent. Avoid the 'spa' platform for server agents because its refresh tokens die after 24 hours. Since June 2024 every app must be registered inside a directory (tenant), and only apps in a work/school tenant can be publisher verified."
+  },
+  "review": {
+    "required": "for_public_distribution",
+    "name": "Publisher verification (plus per-tenant admin consent)",
+    "process": "Microsoft never reviews your scopes or app behaviour. For a multitenant app you should complete publisher verification. Enroll in the Microsoft AI Cloud Partner Program in Partner Center and pass its business/employment verification. Make sure the partner global account (PGA) is associated with the Entra tenant where the app is registered. Set a publisher domain that is DNS-verified (not *.onmicrosoft.com) and matches the email domain used in Partner Center verification. Then, as an Application Administrator or Cloud Application Administrator with MFA, enter the Partner One ID under App registration > Branding & properties > Publisher verification. It is free. Without verification, consent prompts show 'Unverified'. In tenants with risk-based step-up consent, or a 'verified publishers only' user consent policy, users can't consent at all. Separately, each customer tenant's consent policy decides whether users can consent to Mail.Read and similar scopes. Under the Microsoft-managed default, they can't, so a tenant admin must grant consent through the prompt, the /adminconsent endpoint, the Enterprise apps blade, or the admin consent workflow. Optional extras: Microsoft 365 Publisher Attestation (self-assessment) and Microsoft 365 Certification (annual audit by Claranet).",
+    "typical_duration": "Partner Center verification 3-5 business days (documented), sometimes weeks (reported); linking takes minutes; per-tenant admin consent varies",
+    "triggers": [
+      "Multitenant app used outside your own tenant (publisher verification strongly recommended)",
+      "Customer tenant uses the Microsoft-managed default consent policy: admin consent needed for Mail.*, Calendars.*, Contacts.*, MailboxSettings.*, Tasks.*, People.Read",
+      "Customer tenant restricts user consent to verified publishers with low-impact permissions, or disables user consent",
+      "Any application (app-only) permission: always admin consent",
+      "Optional: Microsoft 365 Certification or Publisher Attestation for enterprise trust and badging"
+    ],
+    "what_reviewers_check": [
+      "Partner Center: legal business identity, employment/email-domain verification of the partner global account",
+      "Publisher verification: Partner One ID is the PGA (not a location ID), tenant associated with the PGA, publisher domain is DNS-verified and matches the verified email domain",
+      "Customer admins: requested delegated scopes, verified-publisher badge, publisher domain, reply URLs, optional M365 certification"
+    ]
+  },
+  "steps": [
+    {
+      "phase": "prerequisites",
+      "title": "Get a work/school Entra tenant to own the app",
+      "detail": "Since June 2024, apps can't be registered against a bare personal Microsoft account. They must live in a directory. Use your company's Microsoft 365/Entra tenant, or create one by signing up for Azure (the free account still asks for a card) or through the Microsoft 365 Developer Program. Note that the E5 sandbox now goes only to Visual Studio Pro/Enterprise subscribers, eligible partner tiers, and Premier/Unified Support customers, and it expires after about 90 days. For production, register in your company's long-lived tenant, because app registrations can't be moved between tenants and only work/school-tenant apps can be publisher verified.",
+      "owner": "you",
+      "time": "15-60 min",
+      "url": "https://azure.microsoft.com/pricing/purchase-options/azure-account"
+    },
+    {
+      "phase": "prerequisites",
+      "title": "Decide audience and permission model",
+      "detail": "For a per-user agent: delegated permissions, a confidential 'Web' client, audience 'Any Entra ID Tenant + Personal Microsoft accounts' (/common), or 'Multiple Entra ID tenants' (/organizations) if you only serve businesses. List the minimal Graph scopes (for example User.Read, Mail.Read, Mail.Send, Calendars.ReadWrite, offline_access) and write down which ones trigger admin consent under the Microsoft-managed policy.",
+      "owner": "agent",
+      "time": "30 min",
+      "url": "https://learn.microsoft.com/en-us/entra/identity-platform/v2-supported-account-types"
+    },
+    {
+      "phase": "create_app",
+      "title": "Register the app in the Entra admin center",
+      "detail": "Go to entra.microsoft.com > Entra ID > App registrations > New registration. Enter a name (users see it on the consent prompt) and pick the supported account type. Add a Web redirect URI (exact match, https; http://localhost is allowed for dev). Copy the Application (client) ID. You need at least the Application Developer role, which ordinary users have by default unless an admin has turned off 'Users can register applications'.",
+      "owner": "you",
+      "time": "10 min",
+      "url": "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"
+    },
+    {
+      "phase": "configure",
+      "title": "Add delegated Microsoft Graph permissions",
+      "detail": "Under API permissions > Add a permission > Microsoft Graph > Delegated, add openid, profile, offline_access, User.Read, plus Mail.Read / Mail.ReadWrite / Mail.Send / Calendars.ReadWrite as needed. Listing them statically (RequiredResourceAccess) makes the /adminconsent and '.default' flows grant everything at once. You can also request scopes dynamically at authorize time.",
+      "owner": "agent",
+      "time": "10 min",
+      "url": "https://learn.microsoft.com/en-us/graph/permissions-reference"
+    },
+    {
+      "phase": "configure",
+      "title": "Create a credential and store it",
+      "detail": "Go to Certificates & secrets. A client secret is fine for dev: max 24 months, the Value is shown once. For production, prefer a certificate (private_key_jwt) or a federated credential. Put it in your secret manager and add an expiry reminder, because an expired secret breaks every user's refresh at once.",
+      "owner": "you",
+      "time": "5 min",
+      "url": "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials"
+    },
+    {
+      "phase": "configure",
+      "title": "Set branding and publisher domain",
+      "detail": "Under Branding & properties, set the logo, home page, terms of service and privacy statement URLs. Set the publisher domain to a DNS-verified custom domain of the tenant (add a TXT record under Custom domain names first). The agent can draft the privacy and terms text.",
+      "owner": "you",
+      "time": "30-60 min",
+      "url": "https://learn.microsoft.com/en-us/entra/identity-platform/howto-configure-publisher-domain"
+    },
+    {
+      "phase": "configure",
+      "title": "Implement auth code + PKCE with MSAL",
+      "detail": "Redirect to https://login.microsoftonline.com/common/oauth2/v2.0/authorize with client_id, response_type=code, redirect_uri, scope='openid offline_access User.Read Mail.Read ...', state, code_challenge (S256). Exchange at /common/oauth2/v2.0/token with code, code_verifier and client_secret or client_assertion. Use MSAL (msal-node, MSAL Python, MSAL.NET) for token caching and refresh. Store the tid claim and use tenant-specific endpoints for later refreshes.",
+      "owner": "agent",
+      "time": "2-4 hours",
+      "url": "https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow"
+    },
+    {
+      "phase": "configure",
+      "title": "Build the admin-consent path",
+      "detail": "Detect AADSTS65001, AADSTS90094 and AADSTS90095 and the 'Need admin approval' interstitial. Offer an admin link: https://login.microsoftonline.com/{tenant-or-organizations}/v2.0/adminconsent?client_id=...&scope=https://graph.microsoft.com/.default&redirect_uri=...&state=... Write a one-page explainer for IT admins that lists each scope and why you need it.",
+      "owner": "agent",
+      "time": "2-4 hours",
+      "url": "https://learn.microsoft.com/en-us/entra/identity-platform/v2-admin-consent"
+    },
+    {
+      "phase": "test",
+      "title": "Test with a personal account and a work tenant",
+      "detail": "Connect an Outlook.com account (/consumers path). Then connect a user in a separate work tenant that is on the default consent policy, and confirm you see the admin-approval block. Grant admin consent as that tenant's admin and re-test. Call GET https://graph.microsoft.com/v1.0/me/messages?$top=5 and /me/events.",
+      "owner": "you",
+      "time": "1-2 hours",
+      "url": "https://developer.microsoft.com/graph/graph-explorer"
+    },
+    {
+      "phase": "test",
+      "title": "Add throttling and refresh-failure handling",
+      "detail": "Outlook limits are per app ID per mailbox: 10,000 requests per 10 minutes, 4 concurrent requests, and 150 MB of uploads per 5 minutes. A global limit of 130,000 requests per 10 seconds per app applies across all tenants. On 429, honor Retry-After. Use $select, delta queries and change notifications (webhooks) instead of polling. On invalid_grant or interaction_required, mark the connection for re-auth.",
+      "owner": "agent",
+      "time": "2-4 hours",
+      "url": "https://learn.microsoft.com/en-us/graph/throttling-limits"
+    },
+    {
+      "phase": "go_live",
+      "title": "Enroll and verify in Partner Center",
+      "detail": "Join the Microsoft AI Cloud Partner Program with a company email on your verified domain. Complete legal business and employment verification. Note the Partner One ID of the partner global account (location IDs are rejected), and associate your app's Entra tenant with the PGA if it isn't the primary one.",
+      "owner": "you",
+      "time": "1 hour + wait",
+      "url": "https://partner.microsoft.com/dashboard"
+    },
+    {
+      "phase": "go_live",
+      "title": "Wait for Partner Center verification",
+      "detail": "Microsoft documents 3-5 business days in Pending. Forum reports describe several weeks when documents are questioned, and slow support responses. Escalate through the existing support ticket.",
+      "owner": "provider",
+      "time": "3-10 business days",
+      "url": "https://learn.microsoft.com/en-us/partner-center/verification-responses"
+    },
+    {
+      "phase": "go_live",
+      "title": "Mark the app as publisher verified",
+      "detail": "As an Application Administrator or Cloud Application Administrator who is also a Partner Center Partner Admin or Account Admin, sign in with MFA. Under App registration > Branding & properties > Publisher verification, enter the Partner One ID and verify. The blue 'verified' badge replaces 'Unverified' on consent prompts.",
+      "owner": "you",
+      "time": "10 min",
+      "url": "https://learn.microsoft.com/en-us/entra/identity-platform/mark-app-as-publisher-verified"
+    },
+    {
+      "phase": "maintain",
+      "title": "Rotate credentials and monitor consent changes",
+      "detail": "Rotate secrets or certificates before expiry. Watch the Microsoft 365 Message Center and the Entra 'What's new' page for changes to the Microsoft-managed consent policy. The excluded-scope list grew in Nov 2025 and again in June-July 2026. Adding new scopes later forces fresh consent, which means admin consent again for those tenants.",
+      "owner": "agent",
+      "time": "Ongoing",
+      "url": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-app-consent-policies"
+    }
+  ],
+  "requirements": [
+    {
+      "item": "A Microsoft Entra work/school tenant to own the app registration",
+      "needed_for": "both",
+      "note": "Required since June 2024. Free with an Azure signup (card required) or your company's M365 tenant. Apps can't be moved between tenants later."
+    },
+    {
+      "item": "Application Developer role (or default user app-registration rights) in that tenant",
+      "needed_for": "development",
+      "note": "Admins can disable 'Users can register applications'."
+    },
+    {
+      "item": "HTTPS redirect URI (http://localhost allowed for dev)",
+      "needed_for": "both",
+      "note": "Must exactly match a registered Web redirect URI."
+    },
+    {
+      "item": "Client secret (max 24 months), certificate, or federated credential",
+      "needed_for": "both",
+      "note": "Microsoft recommends certificates or federated credentials for production."
+    },
+    {
+      "item": "DNS-verified custom domain set as the publisher domain",
+      "needed_for": "production",
+      "note": "*.onmicrosoft.com can't be publisher verified. It must match the Partner Center verification email domain."
+    },
+    {
+      "item": "Verified Microsoft AI Cloud Partner Program account (Partner One ID of the partner global account)",
+      "needed_for": "production",
+      "note": "Free. Needed for publisher verification."
+    },
+    {
+      "item": "Privacy statement and terms of service URLs",
+      "needed_for": "production",
+      "note": "Shown in app info on the consent prompt. Expected by customer admins."
+    },
+    {
+      "item": "An admin-consent flow and IT-admin documentation",
+      "needed_for": "production",
+      "note": "Most work/school tenants now need an admin to approve mail and calendar scopes."
+    }
+  ],
+  "scopes": [
+    {
+      "scope": "offline_access",
+      "use_for": "Getting a refresh token",
+      "sensitivity": "basic",
+      "note": "Without it, no refresh_token is returned."
+    },
+    {
+      "scope": "openid profile email User.Read",
+      "use_for": "Sign-in and basic profile",
+      "sensitivity": "basic",
+      "note": "User-consentable in default tenants."
+    },
+    {
+      "scope": "Mail.Read",
+      "use_for": "Reading the user's mail",
+      "sensitivity": "sensitive",
+      "note": "Delegated: 'Admin consent required: No' in the reference. But the Microsoft-managed default consent policy blocks user consent for third-party apps, so in practice admin consent is needed in many tenants. Personal accounts consent themselves."
+    },
+    {
+      "scope": "Mail.ReadWrite",
+      "use_for": "Moving, flagging, drafting and deleting messages",
+      "sensitivity": "sensitive",
+      "note": "Same consent caveat as Mail.Read."
+    },
+    {
+      "scope": "Mail.Send",
+      "use_for": "Sending mail as the user",
+      "sensitivity": "sensitive",
+      "note": "Not on the Microsoft-managed excluded list as of the Nov 2026 docs, so users can usually consent. High abuse potential, so admins scrutinize it."
+    },
+    {
+      "scope": "Calendars.ReadWrite",
+      "use_for": "Reading and creating events, meeting scheduling",
+      "sensitivity": "sensitive",
+      "note": "Excluded from user consent under the Microsoft-managed default."
+    },
+    {
+      "scope": "MailboxSettings.ReadWrite",
+      "use_for": "Auto-replies, time zone, working hours",
+      "sensitivity": "sensitive",
+      "note": "Excluded from user consent under the Microsoft-managed default."
+    },
+    {
+      "scope": "Mail.Read (application)",
+      "use_for": "App-only access to every mailbox in a tenant",
+      "sensitivity": "admin",
+      "note": "Always admin consent. Scope it down with Exchange RBAC for Applications. Not appropriate for a per-user agent."
+    }
+  ],
+  "gotchas": [
+    {
+      "title": "Default consent policy blocks user consent to mail and calendar scopes",
+      "detail": "New tenants, and tenants that never changed the setting, use 'Let Microsoft manage your consent settings'. Since MC1097272 (July-Aug 2025: Files.Read(Write).All, Sites.Read(Write).All) and MC1163922 (Oct-Nov 2025: Mail.*, Calendars.*, Chat.*, OnlineMeetings.*, MailboxSettings.*, MailBoxFolder.* and Exchange EWS/EAS/IMAP/POP), users can't consent to third-party apps for these scopes. MC1304287 (June-July 2026) added Contacts.ReadWrite, Tasks.* and People.Read. Existing grants are not affected. Publisher verification does not exempt you. Only a handful of mail clients (Apple Mail, Thunderbird, Spark, eM Client, etc.) are allowlisted. Plan for admin consent with every business customer.",
+      "severity": "blocker"
+    },
+    {
+      "title": "You need your own app to get past enterprise admins and show your name",
+      "detail": "A managed or shared app (for example Composio's) shows the platform's app name and publisher on the Entra consent screen. Its fixed scope set (Composio's default asks for 12 scopes, including Chat.ReadWrite and Mail.ReadWrite) is what an IT admin must approve tenant-wide. Publisher verification, the 'verified' badge and the admin-consent relationship are all tied to the app registration's client_id. Enterprise admins approve that specific app ID, so you need your own registration to show your company as the verified publisher, cut scopes to the minimum, and keep the Outlook per-app-per-mailbox throttling budget to yourself.",
+      "severity": "warning"
+    },
+    {
+      "title": "'Unverified' publisher and step-up consent",
+      "detail": "Unverified apps show 'Unverified' in place of a publisher name. Where risk-based step-up consent is enabled, users can't consent to multitenant apps registered after Nov 8, 2020 that request more than basic sign-in and profile. Under the 'verified publishers, for selected permissions' policy, unverified apps can't get user consent at all.",
+      "severity": "warning"
+    },
+    {
+      "title": "SPA redirect URIs get 24-hour refresh tokens",
+      "detail": "Tokens issued to a 'spa' platform redirect URI expire after 24 hours, a hard cap that carries over across refreshes. A background agent must use a 'Web' (confidential) redirect so it gets refresh tokens that expire only after 90 days of inactivity.",
+      "severity": "warning"
+    },
+    {
+      "title": "No dynamic client registration and no RFC 8414 metadata",
+      "detail": "Entra exposes only OIDC discovery at /{tenant}/v2.0/.well-known/openid-configuration. /.well-known/oauth-authorization-server returns 404, there is no registration_endpoint, and code_challenge_methods_supported is not advertised, even though PKCE (S256 and plain) works. MCP clients that require DCR can't auto-register. Pre-register a client_id.",
+      "severity": "info"
+    },
+    {
+      "title": "Use the right tenant segment",
+      "detail": "/common accepts both work and personal accounts. /organizations accepts work accounts only, and /consumers accepts personal accounts only. A personal-only or work-only app sent to the wrong segment fails. Redeeming a /consumers code at a different tenant endpoint gives AADSTS7000012 ('The grant was obtained for a different tenant'). Guests must use the resource tenant ID.",
+      "severity": "info"
+    },
+    {
+      "title": "Client secret expiry breaks every connection",
+      "detail": "Secrets last 24 months at most and can't be extended. When one expires, every refresh fails with AADSTS7000215/7000222. Overlap two secrets during rotation, or use certificates.",
+      "severity": "warning"
+    }
+  ],
+  "blockers": [
+    {
+      "symptom": "'Need admin approval' / 'Approval required' screen; AADSTS90094 (AdminConsentRequired) or AADSTS90095 (admin consent workflow interrupt)",
+      "cause": "The user's tenant consent policy doesn't let users consent to the requested scopes. This is typical for Mail.Read and Calendars.* under the Microsoft-managed default, or when user consent is disabled.",
+      "resolution": "Have a Global Admin, Privileged Role Admin, or Cloud/Application Admin grant tenant-wide consent through the /adminconsent URL or the Enterprise apps > Permissions blade, or approve the admin consent workflow request. Then ask the user to reconnect."
+    },
+    {
+      "symptom": "AADSTS65001: The user or administrator hasn't consented to use the application with ID X",
+      "cause": "Silent or refresh token request for scopes that have no consent grant (for example, scopes added later or consent revoked).",
+      "resolution": "Send the user back through interactive /authorize with the needed scopes, or ask the admin to grant consent."
+    },
+    {
+      "symptom": "AADSTS700016: Application with identifier '...' was not found in the directory",
+      "cause": "Wrong client_id, the app is single-tenant but the user is in another tenant, or the request went to the wrong tenant segment.",
+      "resolution": "Check the client_id and set the supported account types to multitenant (plus personal accounts if needed). Use /common or /organizations."
+    },
+    {
+      "symptom": "AADSTS50011: The redirect URI ... does not match the redirect URIs configured for the application",
+      "cause": "redirect_uri isn't registered exactly (scheme, host, path, trailing slash), or is registered under the wrong platform type.",
+      "resolution": "Add the exact URI under Authentication > Web."
+    },
+    {
+      "symptom": "AADSTS70008 / AADSTS700082: The refresh token has expired due to inactivity",
+      "cause": "The refresh token went unused for 90 days, or it is a 24-hour SPA token.",
+      "resolution": "Re-run interactive auth. Refresh connections periodically and use a Web platform redirect."
+    },
+    {
+      "symptom": "AADSTS53003: Access has been blocked by Conditional Access policies",
+      "cause": "The customer tenant's Conditional Access (device compliance, location, app block) rejects your app.",
+      "resolution": "The customer admin must exclude or allow your app in their Conditional Access policy. You can't fix it in code."
+    }
+  ],
+  "agent_vs_you": {
+    "agent_can": [
+      "Choose the audience (common vs organizations) and the minimal delegated Graph scopes",
+      "Generate the MSAL auth code + PKCE flow, token cache and refresh logic",
+      "Build detection for AADSTS65001/90094/90095 and an admin-consent link page",
+      "Draft the privacy policy, terms, and an IT-admin scope justification document",
+      "Implement throttling, Retry-After backoff, delta queries and change-notification subscriptions",
+      "Run unauthenticated probes and test Graph calls once a token exists"
+    ],
+    "you_must": [
+      "Own or create the Entra tenant (Azure signup with a card, or your company's M365 tenant) and sign in",
+      "Register the app, create the secret or certificate, and add the DNS TXT record for the publisher domain",
+      "Enroll in Partner Center, pass business verification, and accept agreements",
+      "Run publisher verification with an MFA-enabled admin account",
+      "Connect real test accounts and grant admin consent in a test work tenant",
+      "Get each enterprise customer's admin to grant consent"
+    ]
+  },
+  "evidence": {
+    "claims": [
+      {
+        "claim": "OIDC discovery is published at login.microsoftonline.com/{common|organizations|consumers}/v2.0/.well-known/openid-configuration, with authorize, token and device-code endpoints and the offline_access scope. There is no registration_endpoint and no code_challenge_methods_supported.",
+        "status": "tested",
+        "source_urls": [
+          "https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration"
+        ],
+        "note": "The consumers issuer is the fixed tenant 9188040d-6c67-4c5b-b112-36a304b66dad. The common and organizations issuer is templated with {tenantid}."
+      },
+      {
+        "claim": "No RFC 8414 /.well-known/oauth-authorization-server document, and no dynamic client registration",
+        "status": "tested",
+        "source_urls": [
+          "https://login.microsoftonline.com/common/.well-known/oauth-authorization-server"
+        ],
+        "note": "Both /common/.well-known/oauth-authorization-server and /common/v2.0/.well-known/oauth-authorization-server returned 404."
+      },
+      {
+        "claim": "The Microsoft-managed default user consent policy (the default for new tenants) excludes Mail.Read, Mail.ReadWrite, Calendars.*, MailboxSettings.*, Contacts.ReadWrite, Tasks.*, People.Read, Chat.* and more from user consent",
+        "status": "documented",
+        "source_urls": [
+          "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-app-consent-policies",
+          "https://mc.merill.net/message/MC1163922",
+          "https://mc.merill.net/message/MC1304287",
+          "https://mc.merill.net/message/MC1097272"
+        ],
+        "note": "MC1163922 rolled out Oct to late Nov 2025. MC1304287 rolled out early June to early July 2026. Both dates have passed. Only tenants on the Microsoft-managed policy are affected, and existing grants are kept."
+      },
+      {
+        "claim": "Since Nov 2020, users can't consent to unverified multitenant apps (registered after Nov 8, 2020) only where risk-based step-up consent is enabled. It is not a universal block.",
+        "status": "documented",
+        "source_urls": [
+          "https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview"
+        ],
+        "note": "The common belief that unverified apps are blocked everywhere is overstated. Today the bigger block is the Microsoft-managed scope exclusions, which apply even to verified publishers."
+      },
+      {
+        "claim": "Publisher verification is free and needs a verified Cloud Partner Program PGA Partner One ID, a work/school-tenant app, and a DNS-verified publisher domain that matches the verification email domain (not *.onmicrosoft.com)",
+        "status": "documented",
+        "source_urls": [
+          "https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview"
+        ],
+        "note": "Microsoft says it takes minutes once prerequisites are met."
+      },
+      {
+        "claim": "Partner Center verification typically takes 3-5 business days. Some reports describe weeks.",
+        "status": "reported",
+        "source_urls": [
+          "https://learn.microsoft.com/en-us/partner-center/enroll/understand-the-verification-process",
+          "https://techcommunity.microsoft.com/discussions/partnercomplianceforum/waiting-for-business-verification-2605270040007016/4523344"
+        ],
+        "note": "Official: 'In most cases, the process takes three to five business days.' Only the multi-week waits are community-reported."
+      },
+      {
+        "claim": "Since June 2024, all new app registrations must be in a directory. Personal-account-only registrations are no longer possible.",
+        "status": "documented",
+        "source_urls": [
+          "https://learn.microsoft.com/en-us/entra/identity-platform/reference-breaking-changes"
+        ],
+        "note": "Existing personal-account apps keep working but can't be publisher verified."
+      },
+      {
+        "claim": "Microsoft 365 Developer Program E5 sandboxes are limited to Visual Studio Pro/Enterprise subscribers, eligible partner tiers, and Premier/Unified Support customers, and expire after about 90 days",
+        "status": "documented",
+        "source_urls": [
+          "https://learn.microsoft.com/en-us/office/developer-program/microsoft-365-developer-program-faq"
+        ],
+        "note": "The FAQ was updated 2026-11-23. Sandbox setup now requires linking an MCA billing account."
+      },
+      {
+        "claim": "Access tokens last 60-90 minutes (random). Refresh tokens expire after 90 days of inactivity with no maximum age, except 24 hours for SPA redirect URIs. offline_access is required for a refresh token.",
+        "status": "documented",
+        "source_urls": [
+          "https://learn.microsoft.com/en-us/entra/identity-platform/configurable-token-lifetimes",
+          "https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens",
+          "https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow"
+        ],
+        "note": "Refresh and session lifetimes have not been configurable since Jan 30, 2021."
+      },
+      {
+        "claim": "PKCE is recommended for all clients and required for SPAs. Both S256 and plain are supported. Confidential web apps still send a client_secret or assertion.",
+        "status": "documented",
+        "source_urls": [
+          "https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow"
+        ],
+        "note": "Discovery metadata doesn't advertise PKCE methods."
+      },
+      {
+        "claim": "Outlook Graph limits: 10,000 requests per 10 minutes, 4 concurrent requests, and 150 MB of uploads per 5 minutes per app per mailbox. The global limit is 130,000 requests per 10 seconds per app.",
+        "status": "documented",
+        "source_urls": [
+          "https://learn.microsoft.com/en-us/graph/throttling-limits"
+        ],
+        "note": ""
+      },
+      {
+        "claim": "Client secrets last 24 months at most, and Microsoft recommends under 12",
+        "status": "documented",
+        "source_urls": [
+          "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials"
+        ],
+        "note": ""
+      },
+      {
+        "claim": "Microsoft 365 App Certification and Publisher Attestation are optional",
+        "status": "documented",
+        "source_urls": [
+          "https://learn.microsoft.com/en-us/microsoft-365-app-certification/overview"
+        ],
+        "note": "The page says certification 'may be required' in some cases for enablement inside a tenant. This is the customer's choice, not a Microsoft gate."
+      },
+      {
+        "claim": "Authorize endpoint doesn't validate a random client_id before sign-in. Only the all-zero GUID errors immediately with AADSTS700038.",
+        "status": "tested",
+        "source_urls": [
+          "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+        ],
+        "note": "A random GUID rendered the sign-in page (sErrorCode 50058/50059 in page config). The real AADSTS700016 would appear after sign-in."
+      }
+    ],
+    "probes": [
+      {
+        "kind": "oauth_metadata",
+        "target": "https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration",
+        "result": "200. issuer https://login.microsoftonline.com/{tenantid}/v2.0. Authorize and token endpoints at /common/oauth2/v2.0/. device_authorization_endpoint present. token_endpoint_auth_methods: client_secret_post, private_key_jwt, client_secret_basic, self_signed_tls_client_auth. scopes_supported: openid, profile, email, offline_access. No registration_endpoint, no code_challenge_methods_supported.",
+        "ok": true
+      },
+      {
+        "kind": "oauth_metadata",
+        "target": "https://login.microsoftonline.com/consumers/v2.0/.well-known/openid-configuration",
+        "result": "200. issuer https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0. The organizations variant also returned 200 with a templated issuer.",
+        "ok": true
+      },
+      {
+        "kind": "oauth_metadata",
+        "target": "https://login.microsoftonline.com/common/.well-known/oauth-authorization-server (and /common/v2.0/...)",
+        "result": "404 for both",
+        "ok": false
+      },
+      {
+        "kind": "authorize_endpoint",
+        "target": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=00000000-0000-0000-0000-000000000000&response_type=code&redirect_uri=https://example.com/cb&scope=offline_access Mail.Read",
+        "result": "200 error page: 'AADSTS700038: 00000000-0000-0000-0000-000000000000 is not a valid application identifier.'",
+        "ok": true
+      },
+      {
+        "kind": "authorize_endpoint",
+        "target": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=<random GUID>&response_type=code&redirect_uri=https://example.com/cb&scope=Mail.Read",
+        "result": "200 'Sign in to your account' page (sErrorCode 50059 in page config). The client_id isn't validated before sign-in. Same result for the non-GUID client_id=fake123 and for a random GUID at a specific tenant (sErrorCode 50058).",
+        "ok": true
+      },
+      {
+        "kind": "authorize_endpoint",
+        "target": "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?client_id=00000000-...&...",
+        "result": "302 to https://login.live.com/oauth20_authorize.srf?...&tenant=consumers (personal accounts are handed off to the MSA login service)",
+        "ok": true
+      },
+      {
+        "kind": "token_endpoint",
+        "target": "POST https://login.microsoftonline.com/common/oauth2/v2.0/token grant_type=authorization_code code=bogus (fake client, Azure CLI public client, and refresh_token=bogus)",
+        "result": "HTTP 400 {error: invalid_grant, error_description: 'AADSTS9002313: Invalid request. Request is malformed or invalid.', error_codes: [9002313]}. The malformed code is rejected before the client is checked.",
+        "ok": true
+      },
+      {
+        "kind": "token_endpoint",
+        "target": "POST https://login.microsoftonline.com/consumers/oauth2/v2.0/token code=bogus",
+        "result": "HTTP 400 invalid_grant 'AADSTS7000012: The grant was obtained for a different tenant.'",
+        "ok": true
+      },
+      {
+        "kind": "token_endpoint",
+        "target": "POST https://login.microsoftonline.com/common/oauth2/v2.0/devicecode client_id=<random GUID>",
+        "result": "HTTP 400 invalid_request 'AADSTS50059: No tenant-identifying information found in either the request or implied by any provided credentials.'",
+        "ok": true
+      },
+      {
+        "kind": "api_endpoint",
+        "target": "GET https://graph.microsoft.com/v1.0/me/messages (no token)",
+        "result": "401 InvalidAuthenticationToken 'Access token is empty.' WWW-Authenticate: Bearer authorization_uri=https://login.microsoftonline.com/common/oauth2/authorize, client_id=00000003-0000-0000-c000-000000000000. graph.microsoft.com/.well-known/oauth-protected-resource returned 401 (no public RFC 9728 document).",
+        "ok": true
+      },
+      {
+        "kind": "mcp_metadata",
+        "target": "POST https://mcp.svc.cloud.microsoft/enterprise and /.well-known/oauth-protected-resource/enterprise",
+        "result": "401 with resource_metadata. The PRM lists authorization_servers [https://login.microsoftonline.com/organizations/v2.0] and scope api://e8c77dc2-.../.default, with resource_name 'MCP Server for Enterprise'. This is Microsoft's directory-data MCP server, not a mail server, and it uses a pre-registered client, not DCR.",
+        "ok": true
+      },
+      {
+        "kind": "url_check",
+        "target": "https://entra.microsoft.com/ and https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+        "result": "200 with a browser User-Agent (403 with the default curl UA). Both are login-gated SPAs.",
+        "ok": true
+      },
+      {
+        "kind": "url_check",
+        "target": "https://developer.microsoft.com/en-us/microsoft-365/dev-program",
+        "result": "200",
+        "ok": true
+      }
+    ],
+    "sources": [
+      {
+        "title": "Register an app in Microsoft Entra ID",
+        "url": "https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app",
+        "official": true
+      },
+      {
+        "title": "OAuth 2.0 authorization code flow (Microsoft identity platform)",
+        "url": "https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow",
+        "official": true
+      },
+      {
+        "title": "Refresh tokens",
+        "url": "https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens",
+        "official": true
+      },
+      {
+        "title": "Configurable token lifetimes",
+        "url": "https://learn.microsoft.com/en-us/entra/identity-platform/configurable-token-lifetimes",
+        "official": true
+      },
+      {
+        "title": "Publisher verification overview",
+        "url": "https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview",
+        "official": true
+      },
+      {
+        "title": "Configure user consent",
+        "url": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/configure-user-consent",
+        "official": true
+      },
+      {
+        "title": "Manage app consent policies (Microsoft-managed policy exclusions)",
+        "url": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-app-consent-policies",
+        "official": true
+      },
+      {
+        "title": "Configure the admin consent workflow",
+        "url": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/configure-admin-consent-workflow",
+        "official": true
+      },
+      {
+        "title": "Consent experience for applications",
+        "url": "https://learn.microsoft.com/en-us/entra/identity-platform/application-consent-experience",
+        "official": true
+      },
+      {
+        "title": "Updates and breaking changes (June 2024: apps must be in a directory)",
+        "url": "https://learn.microsoft.com/en-us/entra/identity-platform/reference-breaking-changes",
+        "official": true
+      },
+      {
+        "title": "AADSTS error codes",
+        "url": "https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes",
+        "official": true
+      },
+      {
+        "title": "Microsoft Graph throttling limits",
+        "url": "https://learn.microsoft.com/en-us/graph/throttling-limits",
+        "official": true
+      },
+      {
+        "title": "Add and manage app credentials",
+        "url": "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials",
+        "official": true
+      },
+      {
+        "title": "Microsoft 365 Developer Program FAQ",
+        "url": "https://learn.microsoft.com/en-us/office/developer-program/microsoft-365-developer-program-faq",
+        "official": true
+      },
+      {
+        "title": "Microsoft 365 App Compliance Program overview",
+        "url": "https://learn.microsoft.com/en-us/microsoft-365-app-certification/overview",
+        "official": true
+      },
+      {
+        "title": "Partner Center verification responses",
+        "url": "https://learn.microsoft.com/en-us/partner-center/verification-responses",
+        "official": true
+      },
+      {
+        "title": "MC1163922 Secure by default for Exchange and Teams APIs (mirror)",
+        "url": "https://mc.merill.net/message/MC1163922",
+        "official": false
+      },
+      {
+        "title": "MC1304287 Secure-by-default changes for Exchange APIs (mirror)",
+        "url": "https://mc.merill.net/message/MC1304287",
+        "official": false
+      },
+      {
+        "title": "Office365ITPros: Microsoft to block user consent for files and sites (MC1097272)",
+        "url": "https://office365itpros.com/2025/06/19/app-consent-policy-user-app-consent/",
+        "official": false
+      },
+      {
+        "title": "Composio Outlook toolkit docs",
+        "url": "https://docs.composio.dev/toolkits/outlook",
+        "official": false
+      }
+    ],
+    "uncertainties": [
+      "Whether 'third-party' in the Microsoft-managed policy also exempts multitenant apps from verified publishers that hold Microsoft 365 Certification. The docs list no such exemption, and the only stated allowlist is six mail clients.",
+      "What share of real customer tenants still use the Microsoft-managed default rather than a custom or legacy 'Allow user consent for apps' policy. Tenants on the legacy setting still allow user consent to Mail.Read.",
+      "Exact Partner Center verification times in late 2026. The 3-5 business day figure is official. Longer waits are anecdotal.",
+      "Whether you can still create a brand-new Entra tenant without any payment method (free Azure signup asks for a card, and the developer sandbox now requires an MCA billing account and eligibility).",
+      "Mail.Send is not on the Microsoft-managed excluded list as of the docs updated 2026-11-19. That could change without notice because the policy is updated automatically.",
+      "Couldn't observe AADSTS90094/65001 or the 'Need admin approval' screen live, because that requires signing in."
+    ]
+  },
+  "next_step": "Sign in to https://entra.microsoft.com with an account in your company's long-lived work tenant. Go to Entra ID > App registrations > New registration and register a 'Web' app with supported account type 'Any Entra ID Tenant + Personal Microsoft accounts' and your exact callback URL. In parallel, start Partner Center (Cloud Partner Program) enrollment today, because its business verification is the longest wait.",
+  "meta": {
+    "origin": "curated",
+    "generated_at": "2026-12-05T07:36:35.241Z",
+    "method": "Agent research (official docs + live probes) reviewed by hand; see research/microsoft-outlook.md"
+  }
+}

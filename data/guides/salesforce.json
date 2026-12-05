@@ -1,0 +1,601 @@
+{
+  "app": {
+    "name": "Salesforce",
+    "slug": "salesforce",
+    "website": "https://www.salesforce.com",
+    "category": "CRM",
+    "developer_docs_url": "https://developer.salesforce.com/docs/platform/api-rest/guide/intro-oauth-and-connected-apps.html"
+  },
+  "summary": "You can get a working OAuth client the same day: sign up for a free Developer Edition org and create an External Client App (ECA). New Connected Apps are blocked by default as of Spring '26. The real effort is reaching users in other orgs. A Local ECA only works in the org that created it. Since September 2025, users can't authorize a connected app that isn't installed in their org. So in practice you distribute the ECA inside a second-generation (2GP) managed package that each customer's admin installs. Add AppExchange Security Review (about 4-8 weeks) if you want a listing, partner status or Professional Edition API access.",
+  "verdict": {
+    "difficulty": "hard",
+    "reason": "A single-org dev flow is easy. Going multi-tenant means 2GP managed packaging (Dev Hub plus namespace). Each customer admin has to install the package or approve the app. AppExchange partners have extra OAuth controls they must turn on, including PKCE, refresh token rotation and a refresh-token IP allowlist. A public listing needs a multi-week security review, and Professional Edition orgs have no API access by default.",
+    "can_start_today": true,
+    "approval_needed_for_production": "for_public_distribution"
+  },
+  "time_estimate": {
+    "hands_on": "1-3 days",
+    "approval_wait": "None - 8 weeks",
+    "total_to_production": "1-2 weeks; 2-4 months listed",
+    "notes": "Hands-on: 1-2 hours for a dev org + ECA + working test flow; 1-3 days to set up Dev Hub, namespace and a 2GP managed package containing the ECA. Approval wait: None for dev or for private package distribution. AppExchange Security Review takes about 4-8 weeks per attempt (docs give 1-2 weeks for operations checks plus 3-4 weeks for the security test), and a failed attempt starts the queue again.. To production: 1-2 weeks for a privately distributed managed package to design-partner orgs; 2-4 months if you want a listed, security-reviewed AppExchange app. New or changed OAuth settings can take up to ~10 minutes to take effect, so the first token call often fails. Each customer adds admin-side lead time to install the package and assign permission sets. That's often days to weeks in enterprise orgs, outside your control."
+  },
+  "auth": {
+    "protocol": "OAuth 2.0 authorization code (web server flow) with PKCE (S256); OpenID Connect available",
+    "registration": "self_serve",
+    "dynamic_client_registration": "supported",
+    "pkce": "supported",
+    "token_notes": "There's no fixed access token lifetime. Tokens follow the org's session timeout (commonly 2h, set by the customer admin). The default refresh token policy is 'valid until revoked', but admins can set expiry or idle timeouts. Salesforce is rolling out a 30-day idle refresh token limit. Each user can hold at most 5 approvals (refresh tokens) per app, and a newer approval revokes the oldest. AppExchange partner apps used in more than 2 customer production orgs had to enable these by 11 May 2026: PKCE (can't be disabled afterwards), refresh token rotation (store the new refresh token on every refresh and serialize parallel refreshes), a 30-day idle refresh-token TTL, and a refresh-token IP allowlist (refreshes only from your registered egress IPs) (max 256 IPs across all ranges; PKCE and rotation can't be disabled once enabled). The token response includes instance_url. Send API calls there, not to login.salesforce.com. A Web Server Flow client secret is required by default in ECA/Connected App settings, so confidential clients send both client_secret and code_verifier.",
+    "authorize_url": "https://login.salesforce.com/services/oauth2/authorize (sandboxes: https://test.salesforce.com/services/oauth2/authorize; orgs that block the generic login host: https://<MyDomain>.my.salesforce.com/services/oauth2/authorize)",
+    "token_url": "https://login.salesforce.com/services/oauth2/token (use the same host as the authorize call: test.salesforce.com or the org's My Domain)",
+    "developer_console_url": "Setup > Apps > External Client Apps > External Client App Manager (https://<your-domain>.my.salesforce.com/lightning/setup/ManageExternalClientApplication/home)",
+    "app_types": "Create an External Client App (ECA), not a Connected App. Since Spring '26, new Connected App creation is blocked by default in the UI and Metadata API, except through package install. Existing Connected Apps still work, and re-enabling creation reportedly takes a Support request. An ECA's Distribution State is either Local (usable only in the org that created it) or Packaged (shipped in a 2GP managed package). A multi-tenant agent needs Packaged. Keep the global OAuth settings (consumer key/secret) in a long-lived org such as your Dev Hub, not in the package. Dynamic client registration does exist: OIDC discovery advertises /services/oauth2/register. But it needs an Initial Access Token that an admin generates in a specific org, and anonymous registration fails with 401. It doesn't give you a self-serve, cross-org client."
+  },
+  "review": {
+    "required": "for_public_distribution",
+    "name": "AppExchange Security Review",
+    "process": "Join the AppExchange Partner Program and use your Partner Business Org / Partner Console. Build a 2GP managed package (with the ECA) from a Dev Hub with a registered namespace. Promote a released version. Submit it through the Partner Console with scan reports (Salesforce Code Analyzer for packaged code, a DAST scan such as ZAP or Burp for your external web app/API endpoints), test credentials for your external service, and documentation. Salesforce runs operations checks, then a manual penetration test. Failures come back with a report, and you fix and resubmit.",
+    "typical_duration": "About 4-8 weeks for an initial review. Docs estimate 1-2 weeks for operations checks plus 3-4 weeks for the security test. Resubmissions after a failure add several more weeks.",
+    "triggers": [
+      "Listing on AppExchange/AgentExchange (required)",
+      "Wanting API access to Group/Professional Edition customer orgs that haven't bought the API add-on (allowlisted client ID after review)",
+      "Not required for a privately distributed managed package installed by URL into customer orgs",
+      "Not required for a Local ECA used only in your own org"
+    ],
+    "what_reviewers_check": [
+      "OAuth configuration: PKCE enabled, refresh token rotation, idle TTL, refresh token IP allowlist, minimal scopes (avoid 'full' unless justified)",
+      "Secure storage of Salesforce tokens and secrets on your external service (encrypted at rest, no logging)",
+      "External endpoints: TLS config, authn/authz, injection/XSS/SSRF, DAST scan results",
+      "Packaged Apex/LWC: CRUD/FLS enforcement, sharing, SOQL injection, Code Analyzer results",
+      "How an AI agent's actions are bounded by the authorizing user's permissions; data handling and retention"
+    ]
+  },
+  "steps": [
+    {
+      "phase": "prerequisites",
+      "title": "Sign up for a free Developer Edition org",
+      "detail": "Create a free Developer Edition org (the page is now branded 'Developer Edition with Agentforce and Data 360'). It includes API access. Confirm the activation email and set a password. Log in at least every few weeks, because Salesforce says it may terminate inactive dev orgs (45 days is the commonly cited window).",
+      "owner": "you",
+      "time": "10-15 min",
+      "url": "https://developer.salesforce.com/signup"
+    },
+    {
+      "phase": "prerequisites",
+      "title": "Decide single-org vs multi-org distribution",
+      "detail": "If the agent only needs to reach your own org, a Local ECA is enough. If end users connect their own orgs, plan for a Packaged ECA in a 2GP managed package. That means enabling Dev Hub and registering a namespace in a Developer Edition org, and ideally joining the AppExchange Partner Program for a Partner Business Org.",
+      "owner": "agent",
+      "time": "15 min",
+      "url": "https://trailhead.salesforce.com/content/learn/modules/external-client-app-basics/package-and-distribute-external-client-apps"
+    },
+    {
+      "phase": "create_app",
+      "title": "Create an External Client App",
+      "detail": "Go to Setup > Apps > External Client Apps > External Client App Manager > New External Client App. Fill in the name, contact email and Distribution State (Local for now; Packaged for multi-org). Enable OAuth. Don't try to create a classic Connected App: since Spring '26, creation is blocked by default.",
+      "owner": "you",
+      "time": "10 min",
+      "url": "https://help.salesforce.com/s/articleView?id=sf.create_external_client_app.htm"
+    },
+    {
+      "phase": "configure",
+      "title": "Set callback URL and OAuth scopes",
+      "detail": "Set the Callback URL to your agent's exact redirect, for example https://agent.example.com/oauth/salesforce/callback. Add localhost for dev as a separate line. Matching is exact. Choose the scopes 'Manage user data via APIs (api)', 'Perform requests at any time (refresh_token, offline_access)', and optionally 'openid', 'id', or 'mcp_api' if you use Salesforce's hosted MCP servers.",
+      "owner": "agent",
+      "time": "5 min",
+      "url": ""
+    },
+    {
+      "phase": "configure",
+      "title": "Turn on PKCE, keep secret required, set refresh token policy",
+      "detail": "Under Flow Enablement / Security, check 'Require Proof Key for Code Exchange (PKCE)', keep 'Require secret for Web Server Flow' and 'Require secret for Refresh Token Flow' checked, and enable refresh token rotation. On the Policies tab, choose a refresh token policy. Partners must use a 30-day idle TTL and add a refresh-token IP allowlist containing your agent's static egress IPs.",
+      "owner": "you",
+      "time": "10 min",
+      "url": "https://developer.salesforce.com/docs/platform/isvforce/guide/secure-code-ac-eca.html"
+    },
+    {
+      "phase": "configure",
+      "title": "Copy consumer key and secret",
+      "detail": "Go to Settings > OAuth Settings > Consumer Key and Secret. Salesforce asks you to verify your identity with an email code before it shows them. Store the secret in your secrets manager.",
+      "owner": "you",
+      "time": "5 min",
+      "url": ""
+    },
+    {
+      "phase": "configure",
+      "title": "Wait for propagation",
+      "detail": "New apps and OAuth setting changes can take up to ~10 minutes to take effect. Until then, the authorize endpoint returns error=invalid_client_id. Retry with backoff instead of reconfiguring.",
+      "owner": "provider",
+      "time": "2-10 min",
+      "url": ""
+    },
+    {
+      "phase": "test",
+      "title": "Implement the auth code + PKCE flow and test against your dev org",
+      "detail": "Redirect to /services/oauth2/authorize?response_type=code&client_id=...&redirect_uri=...&code_challenge=...&code_challenge_method=S256&scope=api%20refresh_token. Exchange the code at /services/oauth2/token with client_secret plus code_verifier. Store access_token, refresh_token, instance_url and id. Call {instance_url}/services/data/vXX.X/ to confirm it works.",
+      "owner": "agent",
+      "time": "30-60 min",
+      "url": "https://help.salesforce.com/s/articleView?id=sf.remoteaccess_oauth_web_server_flow.htm"
+    },
+    {
+      "phase": "test",
+      "title": "Support login host choice (production / sandbox / My Domain)",
+      "detail": "Give users a choice of login.salesforce.com (production), test.salesforce.com (sandbox), or a custom My Domain host. Orgs with 'Prevent login from https://login.salesforce.com' turned on must use their My Domain. Always send API calls to the instance_url from the token response.",
+      "owner": "agent",
+      "time": "30 min",
+      "url": ""
+    },
+    {
+      "phase": "go_live",
+      "title": "Package the ECA in a 2GP managed package",
+      "detail": "Enable Dev Hub, register a namespace, and keep the ECA's global OAuth settings in the long-lived Dev Hub org. Put the ECA header, OAuth settings and policies metadata in an sfdx project. Run 'sf package create --package-type Managed', then 'sf package version create', then 'sf package version promote'.",
+      "owner": "agent",
+      "time": "1-3 days",
+      "url": "https://developer.salesforce.com/docs/atlas.en-us.sfdx_dev.meta/sfdx_dev/sfdx_dev_dev2gp.htm"
+    },
+    {
+      "phase": "go_live",
+      "title": "Have each customer admin install the package and grant access",
+      "detail": "The customer admin installs the package from its install URL, then assigns users via profiles or permission sets on the ECA policies. Since Sept 2025, end users can't authorize uninstalled apps without the 'Approve Uninstalled Connected Apps' or 'Use Any API Client' permission. Orgs with API Access Control on require the app to be allowlisted.",
+      "owner": "you",
+      "time": "Days-weeks per customer",
+      "url": "https://admin.salesforce.com/blog/2025/get-ready-for-changes-to-connected-app-usage-restrictions"
+    },
+    {
+      "phase": "go_live",
+      "title": "(Optional) Submit for AppExchange Security Review",
+      "detail": "Needed only to list publicly, get partner benefits, or reach Professional/Group Edition orgs without the API add-on. Prepare Code Analyzer and DAST reports, test credentials and architecture docs, then submit in the Partner Console. The fee is waived for free apps. Paid apps have historically paid $999-$2,550, so check the current fee in the Partner Console.",
+      "owner": "you",
+      "time": "1-2 days prep",
+      "url": "https://developer.salesforce.com/docs/atlas.en-us.packagingGuide.meta/packagingGuide/security_review_how_it_works.htm"
+    },
+    {
+      "phase": "go_live",
+      "title": "Wait for the security review result",
+      "detail": "Expect operations checks (1-2 weeks) plus a penetration test (3-4 weeks). If it fails, fix the findings and resubmit.",
+      "owner": "provider",
+      "time": "4-8 weeks",
+      "url": ""
+    },
+    {
+      "phase": "maintain",
+      "title": "Handle token rotation, revocation and the 5-token cap",
+      "detail": "Persist the rotated refresh_token on every refresh and use a per-connection lock. On 'invalid_grant' (expired/revoked), mark the connection as needing re-auth. Avoid making users re-consent repeatedly, because each user keeps only 5 approvals per app. Call /services/oauth2/revoke on disconnect.",
+      "owner": "agent",
+      "time": "Ongoing",
+      "url": ""
+    }
+  ],
+  "requirements": [
+    {
+      "item": "Developer Edition org (free)",
+      "needed_for": "development",
+      "note": "Includes API access. Inactive orgs can be deleted (Salesforce says 45 days of inactivity)."
+    },
+    {
+      "item": "HTTPS callback URL (localhost allowed for dev)",
+      "needed_for": "both",
+      "note": "Must exactly match a callback URL registered on the ECA."
+    },
+    {
+      "item": "Dev Hub + registered namespace + 2GP managed package",
+      "needed_for": "production",
+      "note": "Needed to distribute a Packaged ECA to other orgs. A Local ECA only works in its own org."
+    },
+    {
+      "item": "Customer org edition with API access (Enterprise, Unlimited, Performance, Developer; Professional only with the Web Services API add-on)",
+      "needed_for": "production",
+      "note": "Professional Edition has no API access unless the customer buys the Web Services API add-on or your app is security-reviewed and allowlisted. Group Edition is similar."
+    },
+    {
+      "item": "Static egress IPs for token refresh",
+      "needed_for": "production",
+      "note": "Required for AppExchange partners (refresh token IP allowlist, due 11 May 2026). Plan this for serverless/agent hosting."
+    },
+    {
+      "item": "AppExchange Partner Program membership + Partner Business Org",
+      "needed_for": "production",
+      "note": "Only needed to list on AppExchange or go through Security Review."
+    },
+    {
+      "item": "Customer admin cooperation",
+      "needed_for": "production",
+      "note": "Admins install the package or approve the app and assign permission sets. Non-admin users can't self-authorize uninstalled apps."
+    }
+  ],
+  "scopes": [
+    {
+      "scope": "api",
+      "use_for": "REST/SOAP/Bulk API access to data the user can see",
+      "sensitivity": "sensitive",
+      "note": "This is the core scope for an agent. Access is still limited by the user's profile and permission sets."
+    },
+    {
+      "scope": "refresh_token (alias offline_access)",
+      "use_for": "Getting refresh tokens so the agent can act while the user is away",
+      "sensitivity": "sensitive",
+      "note": "Subject to rotation, idle TTL and the 5-approvals-per-user cap."
+    },
+    {
+      "scope": "openid / id / profile / email",
+      "use_for": "Identifying the connecting user and org (id token, identity URL)",
+      "sensitivity": "basic",
+      "note": "Use the 'id' URL to read the org ID for multi-tenant bookkeeping."
+    },
+    {
+      "scope": "mcp_api",
+      "use_for": "Calling Salesforce-hosted MCP servers",
+      "sensitivity": "sensitive",
+      "note": "Listed in live OIDC discovery scopes_supported. Use it only if your agent connects through Salesforce's hosted MCP servers."
+    },
+    {
+      "scope": "full",
+      "use_for": "Everything the user can access, including web scopes",
+      "sensitivity": "admin",
+      "note": "Avoid it. Security reviewers and customer admins push back on 'full'. It doesn't return a refresh token unless refresh_token is also requested."
+    },
+    {
+      "scope": "chatter_api / content / visualforce / web",
+      "use_for": "Narrower surfaces (Connect REST, files, VF/web sessions)",
+      "sensitivity": "basic",
+      "note": "Rarely needed for an API agent."
+    }
+  ],
+  "gotchas": [
+    {
+      "title": "New Connected Apps are blocked (Spring '26)",
+      "detail": "Since Spring '26 (early 2026), new Connected App creation is restricted by default in the UI and Metadata API. Most tutorials still say 'Setup > App Manager > New Connected App', and that path is now blocked. Use an External Client App. Existing Connected Apps keep working.",
+      "severity": "warning"
+    },
+    {
+      "title": "Users can't authorize uninstalled apps (Sept 2025)",
+      "detail": "Since September 2025, users without 'Approve Uninstalled Connected Apps' or 'Use Any API Client' can't authorize an app that isn't installed in their org. Device-flow apps are blocked even for users who authorized them before. Before this, any user could OAuth into any org with your client_id. Plan for an admin install step on every customer.",
+      "severity": "blocker"
+    },
+    {
+      "title": "Local ECAs don't work in other orgs",
+      "detail": "A Local ECA is usable only in the org where it was created. To serve users in other orgs, ship it Packaged in a 2GP managed package and keep the global OAuth settings in a long-lived org, not in the package.",
+      "severity": "blocker"
+    },
+    {
+      "title": "Refresh token IP allowlist vs. dynamic agent infrastructure",
+      "detail": "AppExchange partner apps in more than 2 customer production orgs must restrict refresh-token use to registered IP ranges. Refreshes from other IPs fail with invalid_grant ('ip restricted by app developer'). Serverless or autoscaled agents need a NAT with static IPs.",
+      "severity": "warning"
+    },
+    {
+      "title": "Refresh token rotation races",
+      "detail": "With rotation on, every refresh invalidates the old token. Parallel agent workers that refresh at the same time will knock each other out. Serialize refreshes per connection and always persist the newest token.",
+      "severity": "warning"
+    },
+    {
+      "title": "Use instance_url and the right login host",
+      "detail": "API calls must go to the instance_url returned with the token. Sandboxes authenticate at test.salesforce.com, and some orgs block login.salesforce.com, so they need their My Domain host.",
+      "severity": "info"
+    },
+    {
+      "title": "Professional/Group Edition lack API access",
+      "detail": "Many SMB customers are on Professional Edition, which has no API access unless they buy the Web Services API add-on or your app passes security review and gets an allowlisted client ID. Users see API_DISABLED_FOR_ORG errors.",
+      "severity": "warning"
+    },
+    {
+      "title": "Propagation delay looks like a bad client_id",
+      "detail": "For up to about 10 minutes after you create or edit the app, the authorize endpoint returns invalid_client_id. Wait before you start debugging.",
+      "severity": "info"
+    }
+  ],
+  "blockers": [
+    {
+      "symptom": "error=invalid_client_id&error_description=client identifier invalid (HTTP 400 on /authorize or /token)",
+      "cause": "The consumer key is wrong, the app hasn't propagated yet (up to ~10 min), or you're on the wrong login host (for example, a sandbox-only app hit via login.salesforce.com).",
+      "resolution": "Wait about 10 minutes, then re-copy the consumer key. Make sure the host (login/test/My Domain) matches the org that owns or installed the app."
+    },
+    {
+      "symptom": "error=invalid_client&error_description=app must be installed into org, or OAUTH_APPROVAL_ERROR_GENERIC / OAUTH_APP_ACCESS_DENIED in the callback",
+      "cause": "The app isn't installed in the user's org (the Sept 2025 uninstalled-app restriction), or the user isn't pre-authorized by profile or permission set.",
+      "resolution": "A customer admin installs the package or approves the app (Setup > Connected Apps OAuth Usage > Install, or the ECA policies) and assigns the user's profile or permission set."
+    },
+    {
+      "symptom": "error=redirect_uri_mismatch",
+      "cause": "redirect_uri doesn't exactly match a Callback URL on the app.",
+      "resolution": "Add the exact URL, including scheme, path and trailing slash, to the app's Callback URLs and wait for propagation."
+    },
+    {
+      "symptom": "invalid_grant: expired access/refresh token, or 'ip restricted by app developer'",
+      "cause": "The refresh token was revoked, rotated out by a parallel refresh, idle past TTL, pushed out by the 5-approval cap, or used from an IP outside the refresh-token allowlist.",
+      "resolution": "Serialize refreshes, persist rotated tokens, refresh from allowlisted static IPs, and prompt the user to re-connect when the token is truly revoked."
+    },
+    {
+      "symptom": "API_DISABLED_FOR_ORG: API is not enabled for this Organization or Partner",
+      "cause": "The customer org is on Professional or Group Edition without API access.",
+      "resolution": "The customer buys the Web Services API add-on, or you pass Security Review and get API access via an allowlisted client ID."
+    },
+    {
+      "symptom": "Cannot create Connected App (New Connected App button missing, or Metadata API deploy of ConnectedApp fails)",
+      "cause": "Spring '26 default restriction on new Connected App creation.",
+      "resolution": "Create an External Client App instead, or ask Salesforce Support to re-enable Connected App creation."
+    }
+  ],
+  "agent_vs_you": {
+    "agent_can": [
+      "Implement the auth code + PKCE flow, token storage, rotation-safe refresh and revoke",
+      "Generate ECA metadata (ExternalClientApplication, ExtlClntAppOauthSettings, ExtlClntAppGlobalOauthSettings, policies) and sfdx project config",
+      "Run sf CLI to create and promote 2GP package versions once you've authenticated the Dev Hub",
+      "Probe endpoints and debug OAuth error strings",
+      "Draft security review docs, run Code Analyzer and DAST scans, and write customer admin install instructions"
+    ],
+    "you_must": [
+      "Sign up for the Developer Edition org, verify email and set a password",
+      "Click through Setup to create the ECA and complete identity verification to reveal the consumer secret",
+      "Accept the Partner Program, AppExchange and namespace terms; pay any security review fee",
+      "Get each customer admin to install the package and assign permissions",
+      "Provide static egress IPs and test credentials for security review"
+    ]
+  },
+  "evidence": {
+    "claims": [
+      {
+        "claim": "OIDC discovery advertises PKCE with S256 only (code_challenge_methods_supported: [\"S256\"]) on both login.salesforce.com and test.salesforce.com",
+        "status": "tested",
+        "source_urls": [
+          "https://login.salesforce.com/.well-known/openid-configuration",
+          "https://test.salesforce.com/.well-known/openid-configuration"
+        ],
+        "note": "Probed 2026-12-04."
+      },
+      {
+        "claim": "PKCE is supported, optional per app, and on by default for new ECAs",
+        "status": "uncertain",
+        "source_urls": [
+          "https://developer.salesforce.com/docs/atlas.en-us.api_meta.meta/api_meta/meta_extlclntappglobaloauthsettings.htm"
+        ],
+        "note": "Search snippets of the metadata docs describe a field that requires PKCE by default when true, but the snippet attributes it to 'isCodeCredPostOnly', which looks garbled. I couldn't fetch the page (403). PKCE is mandatory only for AppExchange partner apps."
+      },
+      {
+        "claim": "A registration endpoint exists (/services/oauth2/register), but anonymous registration is rejected; an admin-generated Initial Access Token is required",
+        "status": "tested",
+        "source_urls": [
+          "https://login.salesforce.com/.well-known/openid-configuration",
+          "https://trailhead.salesforce.com/content/learn/modules/connected-app-basics/connected-app-basics-external-api"
+        ],
+        "note": "POST with no token returned 401 {\"error\":\"invalid_client\",\"error_description\":\"invalid client credentials\"}. The Initial Access Token requirement comes from Trailhead and community sources."
+      },
+      {
+        "claim": "Unknown client_id yields HTTP 400 error=invalid_client_id (error_description 'client identifier invalid') at authorize and token endpoints",
+        "status": "tested",
+        "source_urls": [
+          "https://login.salesforce.com/services/oauth2/authorize",
+          "https://login.salesforce.com/services/oauth2/token"
+        ],
+        "note": "Same result on test.salesforce.com. client_id is checked before code or redirect_uri, so redirect_uri_mismatch couldn't be triggered without a real app."
+      },
+      {
+        "claim": "Spring '26 restricts creation of new Connected Apps by default (UI and Metadata API), except via package installation; existing Connected Apps keep working; ECAs recommended",
+        "status": "documented",
+        "source_urls": [
+          "https://www.salesforce.com/blog/spring-26-release-architect-highlights/",
+          "https://developer.salesforce.com/docs/platform/isvforce/guide/secure-code-ac-eca.html"
+        ],
+        "note": "The architect blog (17 Feb 2026) says re-enabling requires a Support request. A third-party guide (Composio) mentions an 'Allow creation of Connected Apps' toggle in External Client App Settings that I couldn't confirm."
+      },
+      {
+        "claim": "Since early Sept 2025, users can't authorize uninstalled connected apps unless they hold 'Approve Uninstalled Connected Apps' or 'Use Any API Client' (only the latter if API Access Control is on); device-flow uninstalled apps are blocked for everyone",
+        "status": "documented",
+        "source_urls": [
+          "https://admin.salesforce.com/blog/2025/get-ready-for-changes-to-connected-app-usage-restrictions",
+          "https://www.salesforceben.com/salesforce-hardens-connected-apps-security-amid-social-engineering-attacks/"
+        ],
+        "note": "The official admin blog returned 403 to my fetcher, so details come from SalesforceBen and multiple vendor notices quoting it. Users who previously authorized a non-device-flow app keep access."
+      },
+      {
+        "claim": "A Local ECA is usable only in its own org; cross-org distribution needs a Packaged ECA in a 2GP managed package",
+        "status": "documented",
+        "source_urls": [
+          "https://trailhead.salesforce.com/content/learn/modules/external-client-app-basics/use-external-client-apps-when-connected-apps-wont-do",
+          "https://trailhead.salesforce.com/content/learn/modules/external-client-app-basics/package-and-distribute-external-client-apps"
+        ],
+        "note": "From Trailhead. I didn't observe the exact error a Local ECA returns for another org."
+      },
+      {
+        "claim": "AppExchange partner apps used in >2 customer production orgs had to enable PKCE, refresh token rotation, 30-day idle refresh TTL and a refresh-token IP allowlist by 11 May 2026",
+        "status": "documented",
+        "source_urls": [
+          "https://developer.salesforce.com/docs/platform/isvforce/guide/secure-code-ac-eca.html"
+        ],
+        "note": "Taken from search-engine extracts of the official ISVforce page, because direct fetch returned 403."
+      },
+      {
+        "claim": "Default refresh token policy is 'valid until revoked'; access token lifetime follows session timeout; 5 approvals per user per app, oldest revoked",
+        "status": "documented",
+        "source_urls": [
+          "https://developer.salesforce.com/docs/atlas.en-us.224.0.packagingGuide.meta/packagingGuide/connected_app_manage_oauth.htm",
+          "https://developer.salesforce.com/docs/atlas.en-us.222.0.packagingGuide.meta/packagingGuide/remoteaccess_request_manage.htm"
+        ],
+        "note": "These are older doc versions. A 30-day idle refresh limit is being rolled out gradually (per CData)."
+      },
+      {
+        "claim": "App creation/changes take up to ~10 minutes to propagate",
+        "status": "reported",
+        "source_urls": [
+          "https://helpcenter.veeam.com/docs/vbsf/userguide/connected_app.html",
+          "https://docs.composio.dev/kb/guide/toolkits-salesforce"
+        ],
+        "note": "Vendor docs consistently say up to 10 minutes. I found no current official figure."
+      },
+      {
+        "claim": "Professional Edition has no API access by default; requires the Web Services API add-on or a security-reviewed allowlisted partner app",
+        "status": "documented",
+        "source_urls": [
+          "https://developer.salesforce.com/docs/platform/api-rest/guide/intro-rest-compatible-editions.html",
+          "https://developer.salesforce.com/docs/platform/isvforce/guide/dev-packages-api-access.html"
+        ],
+        "note": "The add-on is listed at about $25/user/month on Salesforce's add-ons page (AU locale)."
+      },
+      {
+        "claim": "Security review fee: waived for free solutions; paid solutions historically $999 (newer docs) or $2,550 (older docs) for the initial review; duration about 4-6+ weeks",
+        "status": "uncertain",
+        "source_urls": [
+          "https://developer.salesforce.com/docs/atlas.en-us.244.0.packagingGuide.meta/packagingGuide/security_review_fees.htm",
+          "https://developer.salesforce.com/docs/atlas.en-us.packagingGuide.meta/packagingGuide/security_review_how_it_works.htm"
+        ],
+        "note": "Doc versions conflict, and I couldn't confirm current 2026 pricing."
+      },
+      {
+        "claim": "Live OIDC discovery lists mcp_api and a2a_api scopes",
+        "status": "tested",
+        "source_urls": [
+          "https://login.salesforce.com/.well-known/openid-configuration"
+        ],
+        "note": "This indicates first-party support for Salesforce-hosted MCP servers."
+      },
+      {
+        "claim": "Developer Edition orgs are free and may be terminated after ~45 days of inactivity",
+        "status": "reported",
+        "source_urls": [
+          "https://developer.salesforce.com/signup",
+          "https://trailhead.salesforce.com/trailblazer-community/feed/0D5KX00000jATb20AG"
+        ],
+        "note": "Search results attribute the 45-day statement to the signup page, but the page is JS-rendered and I couldn't read it directly. Community posts conflict (15 vs 45 vs 180 days)."
+      }
+    ],
+    "probes": [
+      {
+        "kind": "oauth_metadata",
+        "target": "GET https://login.salesforce.com/.well-known/openid-configuration",
+        "result": "200. issuer https://login.salesforce.com; registration_endpoint https://login.salesforce.com/services/oauth2/register; code_challenge_methods_supported [S256]; grant_types_supported [authorization_code, refresh_token]; response_types [code, token, token id_token]; revocation and introspection endpoints present; scopes include api, refresh_token, offline_access, full, openid, mcp_api, a2a_api.",
+        "ok": true
+      },
+      {
+        "kind": "oauth_metadata",
+        "target": "GET https://test.salesforce.com/.well-known/openid-configuration",
+        "result": "200. issuer https://test.salesforce.com; registration_endpoint https://test.salesforce.com/services/oauth2/register; code_challenge_methods_supported [S256].",
+        "ok": true
+      },
+      {
+        "kind": "oauth_metadata",
+        "target": "GET https://login.salesforce.com/.well-known/oauth-authorization-server",
+        "result": "HTML 'URL No Longer Exists' page. There's no RFC 8414 metadata, so use the OIDC discovery document.",
+        "ok": false
+      },
+      {
+        "kind": "authorize_endpoint",
+        "target": "GET https://login.salesforce.com/services/oauth2/authorize?response_type=code&client_id=fake&redirect_uri=https://example.com/cb",
+        "result": "HTTP 400, body 'error=invalid_client_id&error_description=client%20identifier%20invalid'. No redirect. Same with code_challenge/S256 added, and same on test.salesforce.com.",
+        "ok": true
+      },
+      {
+        "kind": "token_endpoint",
+        "target": "POST https://login.salesforce.com/services/oauth2/token grant_type=authorization_code code=bogus client_id=fake",
+        "result": "HTTP 400 {\"error\":\"invalid_client_id\",\"error_description\":\"client identifier invalid\"}. The refresh_token grant with bogus values gives the same response.",
+        "ok": true
+      },
+      {
+        "kind": "registration_endpoint",
+        "target": "POST https://login.salesforce.com/services/oauth2/register (no Authorization header, JSON client metadata)",
+        "result": "HTTP 401 {\"error\":\"invalid_client\",\"error_description\":\"invalid client credentials\"}. GET returns the same. Anonymous DCR isn't allowed.",
+        "ok": true
+      },
+      {
+        "kind": "revocation_endpoint",
+        "target": "POST https://login.salesforce.com/services/oauth2/revoke token=bogus",
+        "result": "HTTP 400 'error=unsupported_token_type&error_description=this%20token%20type%20is%20not%20supported'.",
+        "ok": true
+      },
+      {
+        "kind": "url_check",
+        "target": "https://developer.salesforce.com/signup and developer.salesforce.com docs pages",
+        "result": "The signup page returns 200 with title 'Developer Edition with Agentforce and Data 360' but is JS-rendered. Docs pages return 403 to non-browser clients (bot protection), so I couldn't read them directly.",
+        "ok": false
+      }
+    ],
+    "sources": [
+      {
+        "title": "Spring '26 release architect highlights (Connected App creation restricted)",
+        "url": "https://www.salesforce.com/blog/spring-26-release-architect-highlights/",
+        "official": true
+      },
+      {
+        "title": "Get ready for changes to connected app usage restrictions (Salesforce Admins blog)",
+        "url": "https://admin.salesforce.com/blog/2025/get-ready-for-changes-to-connected-app-usage-restrictions",
+        "official": true
+      },
+      {
+        "title": "Secure Your Connected Apps and External Client Apps (ISVforce Guide)",
+        "url": "https://developer.salesforce.com/docs/platform/isvforce/guide/secure-code-ac-eca.html",
+        "official": true
+      },
+      {
+        "title": "Trailhead: Use External Client Apps When Connected Apps Won't Do",
+        "url": "https://trailhead.salesforce.com/content/learn/modules/external-client-app-basics/use-external-client-apps-when-connected-apps-wont-do",
+        "official": true
+      },
+      {
+        "title": "Trailhead: Package and Distribute External Client Apps",
+        "url": "https://trailhead.salesforce.com/content/learn/modules/external-client-app-basics/package-and-distribute-external-client-apps",
+        "official": true
+      },
+      {
+        "title": "REST API Supported Editions and Required Permissions",
+        "url": "https://developer.salesforce.com/docs/platform/api-rest/guide/intro-rest-compatible-editions.html",
+        "official": true
+      },
+      {
+        "title": "API Access in Group and Professional Editions",
+        "url": "https://developer.salesforce.com/docs/platform/isvforce/guide/dev-packages-api-access.html",
+        "official": true
+      },
+      {
+        "title": "How the AppExchange Security Review Works",
+        "url": "https://developer.salesforce.com/docs/atlas.en-us.packagingGuide.meta/packagingGuide/security_review_how_it_works.htm",
+        "official": true
+      },
+      {
+        "title": "Security Review Fees (v244)",
+        "url": "https://developer.salesforce.com/docs/atlas.en-us.244.0.packagingGuide.meta/packagingGuide/security_review_fees.htm",
+        "official": true
+      },
+      {
+        "title": "Manage OAuth Access Policies for a Connected App (refresh token policy)",
+        "url": "https://developer.salesforce.com/docs/atlas.en-us.224.0.packagingGuide.meta/packagingGuide/connected_app_manage_oauth.htm",
+        "official": true
+      },
+      {
+        "title": "Salesforce OIDC discovery document",
+        "url": "https://login.salesforce.com/.well-known/openid-configuration",
+        "official": true
+      },
+      {
+        "title": "SalesforceBen: Salesforce hardens connected apps security",
+        "url": "https://www.salesforceben.com/salesforce-hardens-connected-apps-security-amid-social-engineering-attacks/",
+        "official": false
+      },
+      {
+        "title": "Composio Salesforce toolkit guide (error strings, ECA setup)",
+        "url": "https://docs.composio.dev/kb/guide/toolkits-salesforce",
+        "official": false
+      },
+      {
+        "title": "Veeam: Changing Connected App tokens (10-minute activation)",
+        "url": "https://helpcenter.veeam.com/docs/vbsf/userguide/connected_app.html",
+        "official": false
+      },
+      {
+        "title": "CData: Salesforce refresh tokens expire after 30 days of inactivity",
+        "url": "https://www.cdata.com/kb/entries/salesforce-refresh-token-expiration.rst",
+        "official": false
+      }
+    ],
+    "uncertainties": [
+      "How Connected App creation gets re-enabled: the official architect blog says via a Support request, while a third-party guide describes an 'Allow creation of Connected Apps' toggle in External Client App Settings.",
+      "Whether 'Require PKCE' is checked by default when an ECA is created in the UI (the metadata docs snippet suggests it is; not observed).",
+      "The exact error a Local ECA returns when a user from another org tries to authorize it (not observed).",
+      "Current 2026 AppExchange Security Review fee for paid apps ($999 vs $2,550 across doc versions) and whether resubmissions are charged.",
+      "Exact current Developer Edition inactivity deletion window (sources say 15, 45 or 180 days).",
+      "Whether the May 2026 partner OAuth controls (IP allowlist and others) apply to non-partner ISVs distributing privately packaged ECAs. The docs scope them to 'Partner Applications'.",
+      "Whether Salesforce-hosted MCP servers offer any open/automatic client registration for MCP clients (the mcp_api scope exists; the DCR endpoint still requires an initial access token).",
+      "developer.salesforce.com and admin.salesforce.com returned 403 to automated fetches, so several 'documented' claims rely on search-engine extracts of those official pages rather than full reads."
+    ]
+  },
+  "next_step": "Sign up for a free Developer Edition org at https://developer.salesforce.com/signup. Then create an External Client App (Setup > External Client App Manager > New) with your callback URL, scopes 'api refresh_token', and PKCE enabled, and run an auth-code + PKCE flow against it.",
+  "meta": {
+    "origin": "curated",
+    "generated_at": "2026-12-04T15:11:54.690Z",
+    "method": "Agent research (official docs + live probes) reviewed by hand; see research/salesforce.md"
+  }
+}

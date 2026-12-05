@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: oauth-app-guides
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: DEMO_TOKEN
+        sync: false

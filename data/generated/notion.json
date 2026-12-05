@@ -1,0 +1,603 @@
+{
+  "app": {
+    "name": "Notion",
+    "slug": "notion",
+    "website": "https://www.notion.so",
+    "category": "Productivity / Notes & docs",
+    "developer_docs_url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview"
+  },
+  "summary": "Creating a Notion public connection is self-serve. Set Installable in to \"Any workspace\" and any Notion user can authorize it immediately, with no dev mode, no user cap and no verification. Review applies only to an optional Marketplace listing. Most of the effort is in two places: getting the one-time settings right (development workspace and install scope can't be changed later), and writing token storage that handles refresh-token rotation. AI agents can instead use Notion's hosted MCP server, which supports dynamic client registration and needs no portal app.",
+  "verdict": {
+    "difficulty": "easy",
+    "reason": "Self-serve OAuth with no approval gate and no documented fee. The one-time settings that can't be changed and the rotating refresh tokens are the main traps.",
+    "can_start_today": true,
+    "approval_needed_for_production": "no"
+  },
+  "time_estimate": {
+    "hands_on": "1.5-3.5 hours",
+    "approval_wait": "None (listing optional)",
+    "total_to_production": "Same day",
+    "notes": "Hands-on is the dossier's estimate: about 15-30 min to create and configure the connection in the portal, plus about 1-3 h to build the callback, token storage and refresh handling. Production OAuth has no provider wait (official). The optional Marketplace listing is officially 5-10 business days to an email response. One third-party directory (community, unverified) claims 2-4 weeks for partner review. On the hosted MCP path with DCR there is no console work, only building a PKCE client with registration logic."
+  },
+  "auth": {
+    "protocol": "OAuth 2.0 authorization code (REST public connection). OAuth 2.1 with PKCE and DCR for hosted Notion MCP.",
+    "registration": "self_serve",
+    "dynamic_client_registration": "supported_for_mcp_only",
+    "pkce": "unknown",
+    "token_notes": "REST: POST to the token URL with HTTP Basic auth (client_id:client_secret) and a JSON body. The response includes access_token, refresh_token, bot_id, workspace_id, workspace_name, owner (includes email_verified since 2026-07-15) and duplicated_template_id. A refresh (grant_type=refresh_token) returns a new access token AND a new refresh token, so store both every time. REST access-token lifetime is undocumented; use expires_in if it is returned. Since 2026-06-08, new public connections get a fresh token pair on every authorization, including re-authorization; connections created earlier keep the old behavior. The REST docs don't mention PKCE. MCP: PKCE S256 only. Access tokens last about 8 h (up from 1 h on 2026-07-14); use expires_in. Refresh tokens rotate and have an absolute cap of 180 days from authorization that refreshing does not extend. A Mintlify-hosted copy of the guide also says they lapse after 30 consecutive days without a successful refresh (unconfirmed). Persist DCR credentials, because re-registering orphans earlier grants.",
+    "authorize_url": "https://api.notion.com/v1/oauth/authorize",
+    "token_url": "https://api.notion.com/v1/oauth/token",
+    "developer_console_url": "https://app.notion.com/developers/connections",
+    "app_types": "Create an OAuth public connection with Installable in = \"Any workspace\". It installs in any workspace, issues one token per authorizing user and is the only type eligible for the Marketplace. Don't use the other types for a multi-user agent product: an internal connection covers one workspace with a static token, a personal access token acts as you only, and \"Selected workspaces only\" can never be listed. The install scope is fixed at creation. For an AI agent, the alternative is hosted Notion MCP at https://mcp.notion.com/mcp, which needs no portal app. Clients self-register via DCR, and the consent screen shows the client name your agent registers."
+  },
+  "review": {
+    "required": "never",
+    "name": "Marketplace listing review (optional)",
+    "process": "Production OAuth needs no review. A Marketplace listing is optional and only \"Any workspace\" connections are eligible. You submit name, description, category, tags, images and logo under Listings → Connections, and Notion replies by email. Rejections cite brand/trademark issues, quality, or missing baseline criteria, and you can resubmit. The public-connections overview also says public connections must pass a Notion \"security review\" before listing, but what that involves isn't documented.",
+    "typical_duration": "5-10 business days (official). One community source claims 2-4 weeks (unverified).",
+    "triggers": [
+      "Submitting a Marketplace listing for an \"Any workspace\" connection"
+    ],
+    "what_reviewers_check": [
+      "Brand/trademark issues",
+      "Listing quality",
+      "Baseline criteria from the Connection Gallery Best Practices guide",
+      "A Notion security review before listing (public-connections overview; scope not described)"
+    ]
+  },
+  "steps": [
+    {
+      "phase": "prerequisites",
+      "title": "Pick the development workspace",
+      "detail": "In the Notion sidebar, switch to the workspace that will own the connection. You can't change this later, and the connection appears in the portal only while you're in that workspace. The docs require workspace owner for internal connections; whether public connections need it is undocumented.",
+      "owner": "you",
+      "time": "5 min",
+      "url": "https://www.notion.so/developers"
+    },
+    {
+      "phase": "create_app",
+      "title": "Create the OAuth public connection",
+      "detail": "On the Developer connections tab, click New connection. Enter a name, set Authentication method = OAuth, add your HTTPS redirect URIs, set Installable in = Any workspace (permanent), then click Create connection.",
+      "owner": "you",
+      "time": "5-10 min",
+      "url": "https://app.notion.com/developers/connections"
+    },
+    {
+      "phase": "configure",
+      "title": "Set capabilities and copy credentials",
+      "detail": "On the Configuration tab, choose capabilities (read/update/insert content, comments, user info with or without email). Copy the OAuth client ID, client secret and authorization URL. Put the secret in a secret store. The authorization URL is usable as soon as credentials and redirect URI are set; Marketplace review is not required (Authorization guide).",
+      "owner": "you",
+      "time": "5-15 min",
+      "url": "https://app.notion.com/developers/connections"
+    },
+    {
+      "phase": "configure",
+      "title": "Write the authorize redirect and callback handler",
+      "detail": "Build the authorize URL as https://api.notion.com/v1/oauth/authorize?client_id=…&redirect_uri=…&response_type=code&owner=user&state=… (owner=user is required), and verify state on return. In the callback, POST to /v1/oauth/token with Basic auth and a JSON body. Use the exact same redirect_uri as the authorize call (include it if you passed it or have more than one URI registered). Store every response field per user/workspace.",
+      "owner": "agent",
+      "time": "1-2 h",
+      "url": "https://developers.notion.com/docs/authorization"
+    },
+    {
+      "phase": "configure",
+      "title": "Implement refresh with rotation",
+      "detail": "On refresh, save both the new access token and the new refresh token on every call. On invalid_grant, don't retry; send the user back through authorization. Use expires_in when it is present, since REST lifetime is undocumented.",
+      "owner": "agent",
+      "time": "30-60 min",
+      "url": "https://developers.notion.com/docs/authorization"
+    },
+    {
+      "phase": "configure",
+      "title": "(Alternative) Build a hosted-MCP client with DCR",
+      "detail": "If your agent will use Notion MCP instead of REST, register via https://mcp.notion.com/register (or use a Client ID Metadata Document) and persist the client credentials permanently. Use PKCE S256 against /authorize and /token, and refresh using expires_in (about 8 h). Plan for re-authorization at the 180-day refresh cap.",
+      "owner": "agent",
+      "time": "1-3 h",
+      "url": "https://developers.notion.com/guides/mcp/build-mcp-client"
+    },
+    {
+      "phase": "test",
+      "title": "Authorize end to end in a real workspace",
+      "detail": "Sign in, approve the consent prompt and select pages in the page picker. Also test the cancel path, which should redirect with ?error=access_denied&state=. A bad client_id shows no error until after sign-in.",
+      "owner": "you",
+      "time": "10-20 min",
+      "url": ""
+    },
+    {
+      "phase": "test",
+      "title": "Run test API calls and error cases",
+      "detail": "Call the API with the stored token. Confirm that pages not selected in the picker return errors and that refresh rotation persists both tokens. Exercise invalid_grant handling. Respect rate limits: 180 requests/min per connection (avg 3/s), 600/min on Business and Enterprise, plus a workspace-wide limit. A 429 rate_limited response includes Retry-After (official, request-limits).",
+      "owner": "agent",
+      "time": "20-40 min",
+      "url": ""
+    },
+    {
+      "phase": "go_live",
+      "title": "Ship the authorize link",
+      "detail": "No approval is needed. Any Notion user can install an \"Any workspace\" connection immediately, and each user in a workspace authorizes separately.",
+      "owner": "you",
+      "time": "5 min",
+      "url": ""
+    },
+    {
+      "phase": "go_live",
+      "title": "(Optional) Draft Marketplace listing copy",
+      "detail": "Draft the name, description, category and tags following the Connection Gallery Best Practices guide, and avoid trademark issues.",
+      "owner": "agent",
+      "time": "30-60 min",
+      "url": "https://developers.notion.com/guides/get-started/marketplace-listing"
+    },
+    {
+      "phase": "go_live",
+      "title": "(Optional) Submit the listing",
+      "detail": "Set up a creator profile, upload images and a logo, and submit under Listings → Connections. Answer reviewer emails.",
+      "owner": "you",
+      "time": "30-60 min",
+      "url": "https://www.notion.so/profile/connections"
+    },
+    {
+      "phase": "go_live",
+      "title": "(Optional) Wait for listing review",
+      "detail": "Notion replies by email. You can resubmit after a rejection.",
+      "owner": "provider",
+      "time": "5-10 business days (official). Community claim: 2-4 weeks.",
+      "url": ""
+    },
+    {
+      "phase": "maintain",
+      "title": "Monitor failures and refresh errors",
+      "detail": "Track refresh invalid_grant rates and API errors in your logs, and trigger re-authorization when they appear. The portal's Health tab (since 2026-10-26) shows the last 24 h of requests and failures.",
+      "owner": "agent",
+      "time": "Ongoing",
+      "url": "https://app.notion.com/developers/connections"
+    }
+  ],
+  "requirements": [
+    {
+      "item": "Notion account and workspace",
+      "needed_for": "both",
+      "note": "The workspace you choose becomes the permanent development workspace. Whether workspace-owner rights are needed for public connections is undocumented."
+    },
+    {
+      "item": "HTTPS redirect URI(s)",
+      "needed_for": "both",
+      "note": "Registered at creation. Must exactly match the redirect_uri used in the token call."
+    },
+    {
+      "item": "Secret store for client secret and per-user tokens",
+      "needed_for": "both",
+      "note": "Refresh rotates both tokens. On the MCP path, DCR credentials must also be persisted."
+    },
+    {
+      "item": "Marketplace listing assets (name, description, category, tags, images, logo)",
+      "needed_for": "production",
+      "note": "Only needed for the optional listing."
+    },
+    {
+      "item": "Creator profile",
+      "needed_for": "production",
+      "note": "Only needed for the optional listing. A community PR log also mentions an \"independent-developer identity\"."
+    }
+  ],
+  "scopes": [
+    {
+      "scope": "Read content (capability)",
+      "use_for": "Reading pages and databases the user selected",
+      "sensitivity": "basic",
+      "note": "Notion has no OAuth scope parameter or sensitivity tiers. Capabilities are set in the portal and limited to the pages chosen in the picker. No capability triggers review."
+    },
+    {
+      "scope": "Update content (capability)",
+      "use_for": "Editing selected pages and databases",
+      "sensitivity": "basic",
+      "note": "Shown on the consent prompt."
+    },
+    {
+      "scope": "Insert content (capability)",
+      "use_for": "Creating content in selected pages and databases",
+      "sensitivity": "basic",
+      "note": "Shown on the consent prompt."
+    },
+    {
+      "scope": "Comments (capability)",
+      "use_for": "Reading and writing comments",
+      "sensitivity": "basic",
+      "note": "Shown on the consent prompt."
+    },
+    {
+      "scope": "User info without email (capability)",
+      "use_for": "Identifying users",
+      "sensitivity": "basic",
+      "note": ""
+    },
+    {
+      "scope": "User info with email (capability)",
+      "use_for": "Reading user email addresses",
+      "sensitivity": "sensitive",
+      "note": "The most sensitive capability, but it doesn't trigger review. The \"sensitive\" label here is this guide's, not Notion's."
+    },
+    {
+      "scope": "default (MCP)",
+      "use_for": "Notion MCP access",
+      "sensitivity": "unknown",
+      "note": "Listed in MCP scopes_supported per the dossier's metadata probe."
+    },
+    {
+      "scope": "ema_issuer:manage (MCP)",
+      "use_for": "Unclear; likely related to Enterprise-managed authorization",
+      "sensitivity": "unknown",
+      "note": "Listed in MCP scopes_supported. Purpose not documented in the dossier."
+    }
+  ],
+  "gotchas": [
+    {
+      "title": "Install scope can't be changed after creation",
+      "detail": "Choosing \"Selected workspaces only\" means creating a new connection later to list on the Marketplace. Choose \"Any workspace\" (official).",
+      "severity": "warning"
+    },
+    {
+      "title": "Development workspace can't be changed after creation",
+      "detail": "The connection appears in the portal only while you're in that workspace (official).",
+      "severity": "warning"
+    },
+    {
+      "title": "Refresh rotates both tokens",
+      "detail": "Every refresh returns a new refresh token, so store both tokens each time. For MCP, only the current and the immediately previous refresh token are valid; replaying an older one after a brief grace period revokes the whole grant (official). Serialize refreshes per connection with a lock.",
+      "severity": "warning"
+    },
+    {
+      "title": "MCP refresh tokens have hard limits",
+      "detail": "180 days maximum from authorization, and a grant can end sooner (official). A Mintlify copy of the guide adds a 30-day inactivity lapse (unconfirmed). Treat any invalid_grant as terminal and build a re-authorization flow.",
+      "severity": "warning"
+    },
+    {
+      "title": "Re-registering a DCR client orphans earlier grants",
+      "detail": "Persist MCP client credentials permanently and reuse them (official).",
+      "severity": "warning"
+    },
+    {
+      "title": "Bad client_id fails silently until after login",
+      "detail": "With a bad client_id, the REST authorize endpoint returns a 302 to app.notion.com/install-integration with no HTTP error (tested). Rejection presumably happens after sign-in (not observed).",
+      "severity": "info"
+    },
+    {
+      "title": "Per-user grants and page picker",
+      "detail": "Each workspace user authorizes separately, and only selected pages are accessible. The picker shows only pages the user has full access to. Users re-run the flow to change their selection.",
+      "severity": "info"
+    },
+    {
+      "title": "REST access-token lifetime undocumented",
+      "detail": "Rely on expires_in if it is returned. Whether REST refresh tokens have caps like MCP's is unknown.",
+      "severity": "info"
+    },
+    {
+      "title": "Free-plan block limit",
+      "detail": "Enforced since 2026-09-01. It does not apply to OAuth connections installable in any workspace, or to personal access tokens (official, workspace-block-limits). Notion MCP has a separate policy.",
+      "severity": "info"
+    },
+    {
+      "title": "Reported MCP re-authorization churn",
+      "detail": "Community bug reports from 2025-26 cite frequent re-authorization and missing refresh tokens. The 8-hour access tokens introduced in 2026-07 partly address this.",
+      "severity": "info"
+    },
+    {
+      "title": "Legacy MCP SSE endpoint shuts down Feb 23, 2027",
+      "detail": "Use https://mcp.notion.com/mcp (Streamable HTTP), not /sse (changelog, Nov 11, 2026).",
+      "severity": "warning"
+    }
+  ],
+  "blockers": [
+    {
+      "symptom": "invalid_grant on authorization-code exchange",
+      "cause": "Usually a redirect_uri mismatch between the authorize and token calls.",
+      "resolution": "Send the exact same redirect_uri in the token call. Include it if you passed it in the authorize URL or have more than one URI registered; otherwise you must not send it (the docs say it is not allowed)."
+    },
+    {
+      "symptom": "invalid_grant on refresh",
+      "cause": "Refresh token expired, revoked, or superseded by rotation.",
+      "resolution": "Don't retry. Send the user through authorization again, and make sure every refresh persists the new refresh token."
+    },
+    {
+      "symptom": "HTTP 401 {\"error\":\"invalid_client\",\"request_id\":\"…\"} from /v1/oauth/token",
+      "cause": "The token endpoint didn't accept the client credentials. The probe got this with a bogus client. The same 401 appears with no credentials at all, so it doesn't say which part is wrong.",
+      "resolution": "Check the client ID and secret from the Configuration tab, and send them as HTTP Basic auth with a JSON body."
+    },
+    {
+      "symptom": "Redirect to your URI with ?error=access_denied&state=",
+      "cause": "The user cancelled the consent screen.",
+      "resolution": "Handle it gracefully and offer to retry authorization."
+    },
+    {
+      "symptom": "HTTP 400 {\"error\":\"invalid_request\",\"error_description\":\"Invalid client_id\"} from mcp.notion.com/authorize",
+      "cause": "Unknown or unregistered MCP client_id, for example lost DCR credentials.",
+      "resolution": "Use the persisted DCR client_id. If you have to re-register, existing grants are orphaned and users must re-authorize."
+    },
+    {
+      "symptom": "API errors when accessing a page or database",
+      "cause": "The user didn't select that page in the page picker.",
+      "resolution": "Have the user re-run the authorization flow and select the page."
+    },
+    {
+      "symptom": "401 \"API token is invalid\"",
+      "cause": "An internal connection token expired on its schedule. This only matters if you mix connection types.",
+      "resolution": "Use the OAuth public connection for user access, or rotate the internal token."
+    }
+  ],
+  "agent_vs_you": {
+    "agent_can": [
+      "Write the authorize redirect, state handling and callback/token exchange",
+      "Implement refresh-token rotation and invalid_grant re-authorization handling",
+      "Build the MCP PKCE (S256) client with DCR registration and credential persistence",
+      "Probe endpoints and run test API calls and error cases",
+      "Draft Marketplace listing copy",
+      "Monitor refresh and API error rates"
+    ],
+    "you_must": [
+      "Log in to the Developer portal and pick the development workspace",
+      "Create the connection, choosing Any workspace and redirect URIs",
+      "Choose capabilities and copy the client secret into a secret store",
+      "Complete a real end-to-end authorization in a Notion workspace",
+      "Upload brand assets, set up a creator profile and submit the listing (optional)",
+      "Answer reviewer emails"
+    ]
+  },
+  "evidence": {
+    "claims": [
+      {
+        "claim": "An \"Any workspace\" public connection works for any Notion user immediately; no review is needed for production OAuth.",
+        "status": "documented",
+        "source_urls": [
+          "https://developers.notion.com/guides/get-started/marketplace-listing",
+          "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview"
+        ],
+        "note": "The Marketplace FAQ says \"Public connections work independently of Marketplace listings\"."
+      },
+      {
+        "claim": "Optional Marketplace listing review takes 5-10 business days.",
+        "status": "documented",
+        "source_urls": [
+          "https://developers.notion.com/guides/get-started/marketplace-listing"
+        ],
+        "note": "A community directory (tools.launchllama.co) claims 2-4 weeks, unverified. One official page also mentions an undefined security review."
+      },
+      {
+        "claim": "Install scope and development workspace can't be changed after creation.",
+        "status": "documented",
+        "source_urls": [
+          "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview"
+        ],
+        "note": ""
+      },
+      {
+        "claim": "Hosted Notion MCP supports DCR at https://mcp.notion.com/register with PKCE S256 only.",
+        "status": "tested",
+        "source_urls": [
+          "https://mcp.notion.com/mcp"
+        ],
+        "note": "Confirmed by an oauth_metadata probe."
+      },
+      {
+        "claim": "The REST token endpoint returns HTTP 401 invalid_client JSON to a bogus client.",
+        "status": "tested",
+        "source_urls": [
+          "https://api.notion.com/v1/oauth/token"
+        ],
+        "note": ""
+      },
+      {
+        "claim": "The REST authorize endpoint redirects to Notion's install page without an HTTP error for an unknown client_id.",
+        "status": "tested",
+        "source_urls": [
+          "https://api.notion.com/v1/oauth/authorize"
+        ],
+        "note": "Tested up to the redirect. Behaviour after sign-in was not observed."
+      },
+      {
+        "claim": "REST refresh returns a new access token and a new refresh token.",
+        "status": "documented",
+        "source_urls": [
+          "https://developers.notion.com/docs/authorization"
+        ],
+        "note": "The REST access-token lifetime is undocumented."
+      },
+      {
+        "claim": "MCP access tokens last about 8 h; MCP refresh tokens have an absolute 180-day cap from authorization.",
+        "status": "documented",
+        "source_urls": [
+          "https://developers.notion.com/guides/mcp/build-mcp-client",
+          "https://developers.notion.com/page/changelog"
+        ],
+        "note": "8-hour lifetime per the 2026-07-14 changelog."
+      },
+      {
+        "claim": "MCP refresh tokens lapse after 30 consecutive days without a successful refresh.",
+        "status": "uncertain",
+        "source_urls": [],
+        "note": "Appears only in a Mintlify-hosted copy of the guide."
+      },
+      {
+        "claim": "Replaying an old MCP refresh token revokes the whole grant.",
+        "status": "documented",
+        "source_urls": [
+          "https://developers.notion.com/guides/mcp/build-mcp-client"
+        ],
+        "note": "Official, \"Refresh token rotation\" section. Originally labelled community by the agent."
+      },
+      {
+        "claim": "\"Any workspace\" connections are exempt from the Free-plan block limit enforced since 2026-09-01.",
+        "status": "documented",
+        "source_urls": [
+          "https://developers.notion.com/reference/workspace-block-limits"
+        ],
+        "note": "Stated explicitly on the workspace-block-limits page. Originally labelled inferred by the agent."
+      },
+      {
+        "claim": "Rate limit is 180 requests/min per connection (avg 3/s), 600/min on Business and Enterprise, plus a workspace-wide limit.",
+        "status": "documented",
+        "source_urls": [
+          "https://developers.notion.com/reference/request-limits"
+        ],
+        "note": "Official. Originally labelled community (\"about 3/s\") by the agent."
+      }
+    ],
+    "probes": [
+      {
+        "kind": "oauth_metadata",
+        "target": "https://mcp.notion.com/mcp",
+        "result": "Found 3 metadata document(s). Dynamic client registration endpoint: https://mcp.notion.com/register. PKCE methods: S256.",
+        "ok": true
+      },
+      {
+        "kind": "token_endpoint",
+        "target": "https://api.notion.com/v1/oauth/token",
+        "result": "Token endpoint answered 401 to a bogus code (json). Error body: {\"error\":\"invalid_client\",\"request_id\":\"fe03e75e-91b2-4a76-9f70-a0630e058970\"}",
+        "ok": true
+      },
+      {
+        "kind": "url_check",
+        "target": "https://www.notion.so/profile/integrations",
+        "result": "200 — \"Notion\"",
+        "ok": true
+      },
+      {
+        "kind": "oauth_metadata",
+        "target": "https://api.notion.com",
+        "result": "No OAuth/OIDC discovery metadata at https://api.notion.com.",
+        "ok": false
+      },
+      {
+        "kind": "authorize_endpoint",
+        "target": "https://api.notion.com/v1/oauth/authorize",
+        "result": "Endpoint is live and sends the user to a login page before validating the client (validation happens after sign-in). Final status 200.",
+        "ok": true
+      },
+      {
+        "kind": "authorize_endpoint",
+        "target": "https://mcp.notion.com/authorize",
+        "result": "Endpoint is live and rejects an unknown client_id with an error page (expected for a correct authorize URL). Final status 400.",
+        "ok": true
+      },
+      {
+        "kind": "url_check",
+        "target": "https://app.notion.com/developers/connections",
+        "result": "200 — \"Notion\"",
+        "ok": true
+      }
+    ],
+    "sources": [
+      {
+        "title": "Public connections overview",
+        "url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+        "official": true,
+        "opened_by_agent": true
+      },
+      {
+        "title": "Authorization",
+        "url": "https://developers.notion.com/docs/authorization",
+        "official": true,
+        "opened_by_agent": true
+      },
+      {
+        "title": "Marketplace listing",
+        "url": "https://developers.notion.com/guides/get-started/marketplace-listing",
+        "official": true,
+        "opened_by_agent": true
+      },
+      {
+        "title": "Build an MCP client",
+        "url": "https://developers.notion.com/guides/mcp/build-mcp-client",
+        "official": true,
+        "opened_by_agent": true
+      },
+      {
+        "title": "Changelog",
+        "url": "https://developers.notion.com/page/changelog",
+        "official": true,
+        "opened_by_agent": true
+      },
+      {
+        "title": "Public connections overview (security review before listing)",
+        "url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+        "official": true,
+        "opened_by_agent": false
+      },
+      {
+        "title": "Developer portal – connections",
+        "url": "https://app.notion.com/developers/connections",
+        "official": true,
+        "opened_by_agent": true
+      },
+      {
+        "title": "Developer portal entry",
+        "url": "https://www.notion.so/developers",
+        "official": true,
+        "opened_by_agent": false
+      },
+      {
+        "title": "Marketplace listings – connections",
+        "url": "https://www.notion.so/profile/connections",
+        "official": true,
+        "opened_by_agent": false
+      },
+      {
+        "title": "Notion MCP server",
+        "url": "https://mcp.notion.com/mcp",
+        "official": true,
+        "opened_by_agent": true
+      },
+      {
+        "title": "Request limits",
+        "url": "https://developers.notion.com/reference/request-limits",
+        "official": true,
+        "opened_by_agent": false
+      },
+      {
+        "title": "Workspace block limits",
+        "url": "https://developers.notion.com/reference/workspace-block-limits",
+        "official": true,
+        "opened_by_agent": false
+      }
+    ],
+    "uncertainties": [
+      "REST public-connection access-token lifetime, and whether REST refresh tokens have a 180-day or inactivity cap like MCP's.",
+      "What the Marketplace \"security review\" involves; whether privacy-policy, terms and support URLs are required listing fields.",
+      "Whether you must be a workspace owner to create a public connection.",
+      "Whether Enterprise admins can block or allowlist public connections or require admin approval (not researched).",
+      "Whether DCR clients on Notion MCP can be rate-limited or revoked, and what client name and branding the MCP consent screen shows.",
+      "MCP 30-day inactivity lapse appears only in a Mintlify-hosted copy of the guide.",
+      "Whether the REST OAuth flow supports PKCE (not mentioned in the REST docs)."
+    ]
+  },
+  "next_step": "Log in to Notion, switch the sidebar to the workspace you want as your permanent development workspace, open https://app.notion.com/developers/connections, and click New connection with Authentication method = OAuth, your HTTPS redirect URI, and Installable in = Any workspace.",
+  "meta": {
+    "origin": "live_agent",
+    "model": "claude-opus-5-5",
+    "generated_at": "2026-12-05T10:11:54.239Z",
+    "duration_s": 206,
+    "query": "Notion",
+    "stats": {
+      "searches": 12,
+      "fetches": 11,
+      "probes": 7,
+      "turns": 3,
+      "input_tokens": 445425,
+      "output_tokens": 20379
+    },
+    "unopened_sources": [
+      "https://www.notion.so/developers",
+      "https://www.notion.so/profile/connections"
+    ],
+    "dossier": "I picked **Notion** (notion.so / notion.com), the workspace and notes product, because that is the one a developer building an AI agent would mean.\n\n**Summary**\n\n- **Registration is self-serve and there's no approval gate.** You create a \"public connection\" with Installable in set to **Any workspace**, and any Notion user can authorize it right away. Notion reviews only an optional Marketplace listing, which it says takes 5–10 business days.\n- **There is nothing like Google's sensitive-scope verification, and no fee is documented.**\n- **For an AI agent, Notion's hosted MCP server (`https://mcp.notion.com/mcp`) supports dynamic client registration (DCR)**, so you may not need to register an app at all. My probes confirmed this live.\n\n======================================================================\nRESEARCH DOSSIER — Notion (OAuth \"public connection\" + Notion MCP)\nToday: 2026-12-05\n======================================================================\n\n**1. APP IDENTITY AND DOCS**\n- Product: Notion workspace API (REST, `api.notion.com`) and Notion's hosted MCP server (`mcp.notion.com`).\n- Notion now calls integrations \"connections\" in the Developer portal. Older docs and community posts say \"integrations\".\n- Main docs (all official):\n  - https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview\n  - https://developers.notion.com/docs/authorization\n  - https://developers.notion.com/guides/get-started/marketplace-listing\n  - https://developers.notion.com/guides/mcp/build-mcp-client\n  - https://developers.notion.com/page/changelog\n\n**2. APP TYPES TO CHOOSE BETWEEN** (source: official)\n- **Internal connection:** one workspace, one static bot token, and pages must be shared with it by hand. This doesn't work for your end users' accounts.\n- **Personal access token (PAT):** acts as one user, with no OAuth install flow for other people. Good for your own scripts only.\n- **OAuth connection, \"Selected workspaces only\":** uses the same OAuth flow but can be installed only in specific workspaces. It can never be listed on the Marketplace.\n- **Public connection, \"Any workspace\":** the right choice for an agent product.\n  - It can be installed in any workspace, and each authorizing user gets their own token.\n  - You set the installation scope once, when you create the connection, and can't change it later. If you choose \"Selected workspaces\", you'll have to create a new connection to list on the Marketplace.\n- **Notion MCP (hosted):** OAuth 2.1 with PKCE and DCR at `https://mcp.notion.com/register`. You don't create an app in the portal. The consent screen shows the client name your agent registers, not a portal-managed brand.\n\n**3. CONSOLE URL AND CREATION STEPS**\n- Console: https://app.notion.com/developers/connections\n  - probe:check_url returned 200. It's a JavaScript single-page app, and the probe didn't flag a login wall, but you need a Notion login to actually use it.\n  - The new Developer portal launched on 2026-05-12, which has already happened (changelog, official). Its entry point is https://www.notion.so/developers.\n- Steps (official, public-integrations overview):\n  1. In the sidebar, switch to the workspace you want as the **development workspace**. You can't change it later, and the connection appears in the portal only while you're in that workspace.\n  2. On the Developer connections tab, click **New connection**.\n  3. Enter a name, set Authentication method to **OAuth**, add your redirect URIs, set Installable in to **Any workspace**, and click **Create connection**.\n  4. On the Configuration tab, choose capabilities, then copy the **OAuth client ID**, **client secret** and the authorization URL.\n  5. Optional: add a \"Notion URL for optional template\" (a public page users can duplicate during authorization).\n- For internal connections the docs say you must be a workspace owner. They don't say whether that applies to public connections.\n- Marketplace listings are managed separately, under Listings → Connections at https://www.notion.so/profile/connections (official).\n  - probe:check_url on https://www.notion.so/profile/integrations returned 200, also a JavaScript single-page app.\n\n**4. DEV/TEST VS PRODUCTION**\n- There's no dev/test mode and no user cap. An \"Any workspace\" public connection works for any Notion user as soon as you create it (official: Marketplace FAQ says \"Public connections work independently of Marketplace listings\").\n- Each user in a workspace must authorize separately. Only the user who authorized can use or share pages with that grant (official).\n- Free-plan block limit:\n  - From 2026-09-01 (already in effect), the REST API enforces the Free-workspace block limit for internal connections and for OAuth connections limited to selected workspaces.\n  - The changelog doesn't list \"Any workspace\" public connections, so they appear exempt (changelog, official).\n- Rate limit is about 3 requests/second on average (community source, resumelens.org, matching long-standing official guidance).\n- Starting 2026-10-26 (already in effect), a Health tab in the portal shows the last 24 hours of requests and failures (changelog, official).\n\n**5. REVIEW / VERIFICATION**\n- No review is needed to use OAuth in production.\n- Review applies only to an optional Marketplace listing:\n  - Only \"Any workspace\" connections are eligible.\n  - You submit name, description, category, tags, images and logo.\n  - Notion says to expect an email response within **5–10 business days**.\n  - Rejections cite brand/trademark issues, quality, or missing baseline criteria. You can resubmit.\n  - Sources: marketplace-listing page (official) and the Connection Gallery Best Practices guide linked from it.\n- One official page says public connections must pass a Notion **security review** before being listed (https://developers.notion.com/docs/getting-started). What that review involves isn't documented.\n- A third-party directory site claims the partner review takes 2–4 weeks (tools.launchllama.co, community, unverified).\n- No cost is documented. I found no partner program or paid-plan requirement for creating a public connection.\n- Known gotcha: a screenshot caption in /docs/authorization says \"The Authorization URL field populates after a public connection is submitted for review\". This conflicts with the newer overview, which says to copy the URL from the Configuration tab after creation. It's probably a stale caption; check it in the portal.\n\n**6. REQUIREMENTS**\n- Required: a Notion account and workspace, and HTTPS redirect URIs.\n- Marketplace listing needs: listing assets and a creator profile. A GitHub PR log mentions a \"creator profile and independent-developer identity\" (signalco-io/uier PR #232, community).\n- Privacy policy and terms URLs are probably expected for listing, but I didn't confirm this in the pages I read.\n- No domain verification, business verification or paid plan is documented.\n\n**7. SCOPES**\n- Notion has no OAuth `scope` parameter. Instead you set **capabilities** in the portal (read content, update content, insert content, comments, user info with or without email). Users see these on the consent prompt.\n- Access is further limited to the pages and databases the user picks in the **page picker**. The picker only shows pages the user has full access to (official, /docs/authorization).\n- No scope triggers extra review. The most sensitive capability is reading user emails.\n- MCP metadata advertises `scopes_supported: [\"default\",\"ema_issuer:manage\"]` (probe:check_oauth_metadata).\n\n**8. TOKENS / REFRESH / PKCE / DCR**\n- REST authorize URL: `https://api.notion.com/v1/oauth/authorize?client_id=…&redirect_uri=…&response_type=code&owner=user&state=…`. `owner=user` is required.\n  - probe:probe_authorize_endpoint: the endpoint is live. It redirects (302) to `https://app.notion.com/install-integration`, which sends you to login **before** checking the client. So a bad client_id produces no error until after sign-in.\n- REST token endpoint: `POST https://api.notion.com/v1/oauth/token`, using HTTP Basic auth (client_id:client_secret) and a **JSON** body (official).\n  - probe:probe_token_endpoint: a bogus client gets HTTP 401 with `{\"error\":\"invalid_client\",\"request_id\":\"…\"}`.\n- Response fields: access_token, refresh_token, bot_id, workspace_id, workspace_name, owner (the user, now with `email_verified`, added 2026-07-15, already in effect), and duplicated_template_id.\n- Refresh: `grant_type=refresh_token` returns a **new access token and a new refresh token**, so store both every time (official).\n- **The REST access-token lifetime isn't documented.** Use `expires_in` if it's returned.\n- Since 2026-06-08 (already in effect), **new** public connections get a fresh token pair on every authorization, including re-authorization. Connections created earlier keep the old behavior (changelog, official).\n- No discovery metadata on `api.notion.com`: all `.well-known` paths returned 400 (probe:check_oauth_metadata). I found no PKCE in the REST docs.\n- MCP (probe:check_oauth_metadata on `mcp.notion.com/mcp`):\n  - Endpoints: issuer `https://mcp.notion.com`, authorize `/authorize`, token `/token`, registration `/register`.\n  - PKCE: **S256 only**.\n  - Grant types: authorization_code, refresh_token, and jwt-bearer (Enterprise-managed authorization).\n  - Token auth methods: none, client_secret_basic, client_secret_post, private_key_jwt.\n  - probe:probe_authorize_endpoint on `mcp.notion.com/authorize`: an unknown client gets HTTP 400 `{\"error\":\"invalid_request\",\"error_description\":\"Invalid client_id\"}`.\n- MCP token lifetimes:\n  - Access tokens last about 8 hours, up from 1 hour (changelog 2026-07-14, already in effect). Always use `expires_in`.\n  - Refresh tokens have an absolute maximum of **180 days from authorization**, and refreshing doesn't extend that (build-mcp-client, official).\n  - A Mintlify-hosted copy of the same guide also says refresh tokens lapse after **30 consecutive days without a successful refresh**. Treat that as likely but check it.\n  - Refresh tokens rotate. A community report says replaying an old refresh token revokes the whole grant (anomalyco/hex issue #3158, community).\n  - Store DCR credentials permanently and reuse them, because re-registering orphans earlier grants. A Client ID Metadata Document (CIMD) is also supported (official).\n\n**9. GOTCHAS AND ERRORS**\n- `invalid_grant` on code exchange is usually a redirect_uri mismatch.\n  - The token call's redirect_uri must exactly match the authorize call's.\n  - Include it if you passed it in the authorize URL or have more than one URI registered. Otherwise leave it out (official docs; also Nango blog and Latenode forum, community).\n- `invalid_grant` on refresh means the refresh token is expired, revoked or superseded by rotation. Don't retry; send the user through authorization again (official MCP guide; Nango, community).\n- If the user cancels, they're redirected to your URI with `?error=access_denied&state=` (official).\n- Pages not chosen in the picker return API errors. Users can re-run the flow to change their selection.\n- Community bug reports from 2025–26 complain about frequent MCP re-authorization and missing refresh tokens (makenotion/notion-mcp-server #225, claude-code-notion-plugin #22, open-webui #19820). The 8-hour token change in 2026-07 partly addresses this.\n- Internal connection tokens can now expire on a schedule. An expired token returns 401 \"API token is invalid\" (official). This only matters if you mix connection types.\n\n**10. EFFORT**\n- Hands-on: about 15–30 minutes to create the connection and configure it, plus about 1–3 hours to build the callback, token storage and refresh handling.\n- Approval wait: none for production OAuth. Optional Marketplace listing: 5–10 business days officially, possibly 2–4 weeks according to the community source.\n- MCP path with DCR: zero console work. You build a PKCE client with the registration logic.\n\n**11. AGENT VS HUMAN**\n- An agent can:\n  - write the OAuth/PKCE code, the DCR registration and refresh logic\n  - verify endpoints, as these probes did\n  - draft listing copy\n- A human must:\n  - log in to the portal and pick the development workspace\n  - create the connection\n  - copy the client secret into a secret store\n  - choose capabilities\n  - upload brand assets and submit the Marketplace listing\n  - test an authorization end to end in a real workspace\n  - answer reviewer emails\n\n**12. OPEN QUESTIONS**\n- How long REST public-connection access tokens live, and whether REST refresh tokens have a 180-day or inactivity cap like MCP's.\n- What the \"security review\" for Marketplace listing actually involves, and whether privacy-policy and support URLs are required fields.\n- Whether you must be a workspace owner to create a *public* connection.\n- Whether the Authorization URL appears immediately or only after submission (the stale-caption conflict above).\n- Whether Enterprise workspace admins can block or allowlist public connections or require admin approval. I didn't research this.\n- Whether the Free-plan block limit really exempts \"Any workspace\" connections (inferred from what the changelog leaves out).\n- Whether DCR clients registered with Notion MCP can be rate-limited or revoked, and what client name and branding users see on the MCP consent screen.",
+    "review": {
+      "reviewed_at": "2026-12-05",
+      "by": "Independent fact-check agent, spot-checked by hand",
+      "checked": 17,
+      "confirmed": 10,
+      "nuance": 5,
+      "wrong": 1,
+      "unverifiable": 1,
+      "corrections": 10,
+      "raw_agent_output": "/research/notion-agent-raw.json",
+      "report": "/research/verification.md#round-3-live-agent-output-notion-2026-12-05"
+    }
+  }
+}
